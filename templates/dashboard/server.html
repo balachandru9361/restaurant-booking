@@ -1784,11 +1784,11 @@
     }
 
     document.addEventListener('click', function (e) {
+      const card = e.target.closest('.order-card.new-order');
+      if (!card) return;
       const sendBtn = e.target.closest('.btn-send');
       const rejBtn = e.target.closest('.btn-reject');
       if (!sendBtn && !rejBtn) return;
-      const card = e.target.closest('.order-card');
-      if (!card) return;
       if (sendBtn) sendToKitchen(card, false);
       else openRejectPopup(card);
     });
