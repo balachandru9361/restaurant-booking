@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
@@ -56,30 +56,14 @@ def _enough_free_seats(free_tables, guests):
     return sum(t.capacity for t in free_tables) >= guests
 
 
-def _price_for_guests(guests):
-    total = Decimal(guests * settings.PER_HEAD_PRICE).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP,
-    )
-    advance = (total * Decimal(settings.ADVANCE_PERCENT) / Decimal('100')).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP,
-    )
-    return total, advance
+def _booking_fee():
+    return Decimal(str(settings.BOOKING_FEE)).quantize(Decimal('0.01'))
 
 
 def _booking_form_context(form):
-    try:
-        guests = int(form['guests'].value() or 1)
-    except (TypeError, ValueError):
-        guests = 1
-    guests = min(max(guests, 1), MAX_GUESTS)
-    estimate_total, estimate_advance = _price_for_guests(guests)
     return {
         'form': form,
-        'per_head_price': settings.PER_HEAD_PRICE,
-        'advance_percent': settings.ADVANCE_PERCENT,
-        'advance': estimate_advance,
-        'estimate_total': estimate_total,
-        'estimate_balance': estimate_total - estimate_advance,
+        'booking_fee': _booking_fee(),
     }
 
 
@@ -126,7 +110,8 @@ def booking_create(request):
 
             booking.user = request.user
             booking.table = None
-            booking.amount_total, booking.amount_advance = _price_for_guests(booking.guests)
+            booking.amount_advance = _booking_fee()
+            booking.amount_total = booking.amount_advance
             booking.status = 'pending_payment'
             with transaction.atomic():
                 booking.save()
@@ -140,12 +125,12 @@ def booking_create(request):
                         subject=f'Table Booking Request Received - {booking.booking_date}',
                         message=(
                             f"Hi {booking.name},\n\n"
-                            f"We received your table booking request. Complete the advance payment "
+                            f"We received your table booking request. Complete the booking fee payment "
                             f"within {PAYMENT_HOLD_MINUTES} minutes to submit it for approval.\n\n"
                             f"Date: {booking.booking_date}\n"
                             f"Time: {booking.booking_time.strftime('%I:%M %p')}\n"
                             f"Guests: {booking.guests}\n"
-                            f"Advance payable: ₹{booking.amount_advance}\n"
+                            f"Booking fee: ₹{booking.amount_advance}\n"
                             f"Occasion: {booking.get_occasion_display()}\n\n"
                             f"Chandru Restaurant"
                         ),
@@ -192,7 +177,7 @@ def booking_payment(request, booking_id):
         'seconds_left': seconds_left,
         'payment_mode': settings.PAYMENT_MODE,
         'checkout_amount': booking.amount_advance,
-        'advance_percent': settings.ADVANCE_PERCENT,
+        'qr_only': True,
     })
 
 

@@ -27,7 +27,7 @@ def refund(booking):
     if settings.PAYMENT_MODE == 'mock':
         return {'status': 'refunded', 'ref': f'RF-{booking.pk}'}
     if settings.PAYMENT_MODE == 'razorpay':
-        # TODO: call client.payment.refund(...) with the saved payment_ref and
-        # credentials from RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET.
+        # TODO: call client.payment.refund(payment_ref, {'speed': 'optimum'})
+        # for an instant refund, using keys from RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET.
         raise NotImplementedError('Razorpay refunds are not configured yet.')
     raise ValueError(f'Unsupported PAYMENT_MODE: {settings.PAYMENT_MODE}')

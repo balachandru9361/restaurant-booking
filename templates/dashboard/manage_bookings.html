@@ -498,7 +498,7 @@
             <div class="reject-reason">Reason: {{ booking.reject_reason }}</div>
           {% endif %}
       {% if booking.status == 'rejected' and booking.payment_status == 'refunded' %}
-        <div class="reject-reason">Refund initiated · {{ booking.refund_ref }}</div>
+        <div class="reject-reason">Rs {{ booking.amount_paid|floatformat:0 }} refunded instantly. Refund ID: {{ booking.refund_ref }}</div>
       {% endif %}
     </div>
 

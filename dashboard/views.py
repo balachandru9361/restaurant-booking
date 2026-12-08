@@ -3196,7 +3196,7 @@ def approve_booking(request, pk):
 @admin_required
 @require_POST
 def reject_booking(request, pk):
-    """Reject a paid request and initiate its refund before finalizing rejection."""
+    """Reject a paid request and refund it before finalizing rejection."""
     reason = (request.POST.get('reason') or '').strip()[:2000]
 
     with transaction.atomic():
@@ -3217,9 +3217,10 @@ def reject_booking(request, pk):
             if refund_result.get('status') != 'refunded':
                 messages.error(request, f'Could not refund booking #{booking.pk}; it remains awaiting review.')
                 return redirect('dashboard:manage_bookings')
+            now = timezone.now()
             booking.payment_status = 'refunded'
             booking.refund_ref = refund_result.get('ref', '')
-            booking.refunded_at = timezone.now()
+            booking.refunded_at = now
 
         booking.status = 'rejected'
         booking.decided_at = timezone.now()
@@ -3235,10 +3236,20 @@ def reject_booking(request, pk):
         f"Hi {_booking_name(booking)},\n\n"
         f"Sorry, we could not accept your table booking.\n"
         + (f"Reason: {reason}\n" if reason else "")
+        + (
+            f"\nYour booking fee of Rs {booking.amount_paid:.0f} has been refunded. "
+            f"Refund ID: {booking.refund_ref}\n"
+            if booking.payment_status == 'refunded' else ""
+        )
         + f"\n{_booking_details_text(booking)}\n\n"
         f"Please try another time. We are sorry for the trouble.\n\n"
         f"Chandru Restaurant",
     )
-    refund_message = ' Refund initiated.' if booking.payment_status == 'refunded' else ''
-    messages.success(request, f'Booking #{booking.pk} rejected.{refund_message}')
+    if booking.payment_status == 'refunded':
+        messages.success(
+            request,
+            f'Booking rejected and Rs {booking.amount_paid:.0f} refunded',
+        )
+    else:
+        messages.success(request, f'Booking #{booking.pk} rejected.')
     return redirect('dashboard:manage_bookings')

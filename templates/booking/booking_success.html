@@ -184,18 +184,18 @@
         <p class="bs-sub">Wonderful news, {{ booking.name }}! Your booking is confirmed and your table is ready for you. Sit back, we will have everything ready.</p>
       {% elif booking.status == 'rejected' %}
         <h1 class="bs-title">Booking Not Accepted</h1>
-        <p class="bs-sub">Sorry {{ booking.name }}, we could not accept this request. Your advance payment has been refunded.</p>
+        <p class="bs-sub">Sorry {{ booking.name }}, we could not accept this request.{% if booking.payment_status == 'refunded' %} Your booking fee of Rs {{ booking.amount_paid|floatformat:0 }} has been refunded.{% endif %}</p>
         {% if booking.reject_reason %}<div class="bs-reason"><b>Reason:</b> {{ booking.reject_reason }}</div>{% endif %}
-        {% if booking.refund_ref %}<div class="bs-reason"><b>Refund reference:</b> {{ booking.refund_ref }}<br>Refund initiated, 3-5 working days.</div>{% endif %}
+        {% if booking.refund_ref %}<div class="bs-reason">Rs {{ booking.amount_paid|floatformat:0 }} refunded instantly. Refund ID: {{ booking.refund_ref }}</div>{% endif %}
       {% elif booking.status == 'expired' %}
         <h1 class="bs-title">Payment Time Expired</h1>
         <p class="bs-sub">Your booking request was not submitted because payment was not completed within 15 minutes.</p>
       {% elif booking.status == 'pending_payment' %}
-        <h1 class="bs-title">Complete Your Advance Payment</h1>
-        <p class="bs-sub">Your booking is reserved for payment. Pay the advance within 15 minutes to send it for admin review.</p>
+        <h1 class="bs-title">Complete Your Booking Fee Payment</h1>
+        <p class="bs-sub">Your booking is reserved for payment. Pay the booking fee within 15 minutes to send it for admin review.</p>
       {% elif booking.status == 'pending_approval' %}
         <h1 class="bs-title">Payment received, waiting for admin approval</h1>
-        <p class="bs-sub">Thanks {{ booking.name }}! The restaurant has received your advance payment and is reviewing your request.</p>
+        <p class="bs-sub">Thanks {{ booking.name }}! The restaurant has received your booking fee and is reviewing your request.</p>
       {% else %}
         <h1 class="bs-title">Booking Cancelled</h1>
         <p class="bs-sub">This booking is closed.</p>
@@ -281,10 +281,9 @@
           <div class="tk-grid">
             <div class="tk-cell"><div class="tk-lab">Name</div><div class="tk-val">{{ booking.name }}</div></div>
             <div class="tk-cell"><div class="tk-lab">Phone</div><div class="tk-val">{{ booking.phone }}</div></div>
-            <div class="tk-cell"><div class="tk-lab">{% if booking.payment_status == 'paid' or booking.payment_status == 'refunded' %}Advance paid{% else %}Advance payable{% endif %}</div><div class="tk-val">₹{% if booking.payment_status == 'paid' or booking.payment_status == 'refunded' %}{{ booking.amount_paid|inr }}{% else %}{{ booking.amount_advance|inr }}{% endif %}</div></div>
-            <div class="tk-cell"><div class="tk-lab">Balance at restaurant</div><div class="tk-val">₹{{ booking.amount_balance|inr }}</div></div>
+            <div class="tk-cell"><div class="tk-lab">{% if booking.payment_status == 'paid' or booking.payment_status == 'refunded' %}Booking fee paid{% else %}Booking fee{% endif %}</div><div class="tk-val">₹{% if booking.payment_status == 'paid' or booking.payment_status == 'refunded' %}{{ booking.amount_paid|inr }}{% else %}{{ booking.amount_advance|inr }}{% endif %}</div></div>
             {% if booking.refund_ref %}
-            <div class="tk-cell full"><div class="tk-lab">Refund</div><div class="tk-val">{{ booking.refund_ref }} <small>Refund initiated, 3-5 working days</small></div></div>
+            <div class="tk-cell full"><div class="tk-lab">Refund</div><div class="tk-val">Rs {{ booking.amount_paid|floatformat:0 }} refunded instantly. Refund ID: {{ booking.refund_ref }}</div></div>
             {% endif %}
             <div class="tk-cell full">
               <div class="tk-lab">Your table{{ booking.all_tables|length|pluralize }}</div>

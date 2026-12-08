@@ -175,9 +175,7 @@
                     <span class="item-dot"></span>
                     <span class="item-name">Table Booking - {{ booking.guests }} guests - {{ booking.booking_date|date:"d M Y" }}, {{ booking.booking_time|time:"g:i A" }} - {{ booking.get_occasion_display }}</span>
                 </div>
-                <div class="order-item-row"><span class="item-name">Total</span><span class="item-price">₹{{ booking.amount_total|inr }}</span></div>
-                <div class="order-item-row"><span class="item-name">Advance ({{ advance_percent }}%)</span><span class="item-price">₹{{ booking.amount_advance|inr }}</span></div>
-                <div class="order-item-row"><span class="item-name">Balance at restaurant</span><span class="item-price">₹{{ booking.amount_balance|inr }}</span></div>
+                <div class="order-item-row"><span class="item-name">Booking fee</span><span class="item-price">₹{{ booking.amount_advance|inr }}</span></div>
                 {% else %}
                 {% for item in order.items.all %}
                 <div class="order-item-row">
@@ -214,18 +212,20 @@
                 {% if payment_mode == 'mock' %}<div class="lock">Razorpay Mock</div>{% else %}<div class="lock">Razorpay</div>{% endif %}
             </div>
 
+            {% if not qr_only %}
             <div class="method-tabs">
                 <div class="method-tab" data-pane="qr"><span class="tab-icon">▦</span>QR Code</div>
                 <div class="method-tab active" data-pane="card"><span class="tab-icon">💳</span>Card</div>
                 <div class="method-tab" data-pane="upi"><span class="tab-icon">📱</span>UPI</div>
             </div>
+            {% endif %}
 
             <form id="payForm" method="post" {% if booking %}action="{% url 'booking_payment_confirm' booking.id %}"{% else %}action="{% url 'orders:payment_success' order.id %}"{% endif %}>
                 {% csrf_token %}
                 <input type="hidden" name="payment_method" value="online">
                 <div class="method-body">
 
-                    <div class="method-pane" id="pane-qr">
+                    <div class="method-pane{% if qr_only %} active{% endif %}" id="pane-qr">
                         <div class="qr-wrap">
                             <img class="qr-image" id="qrImage" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=upi%3A%2F%2Fpay%3Fpa%3Dmyrestaurant%40upi%26pn%3DMyRestaurant%26am%3D{{ checkout_amount }}%26cu%3DINR" alt="Scan to pay QR code">
                             <div class="qr-amount">₹{{ checkout_amount|inr }}</div>
@@ -238,6 +238,7 @@
                         </div>
                     </div>
 
+                    {% if not qr_only %}
                     <div class="method-pane active" id="pane-card">
                         <div class="pay-field">
                             <label>Card Number</label>
@@ -275,6 +276,7 @@
                             <input type="text" placeholder="yourname@upi">
                         </div>
                     </div>
+                    {% endif %}
 
                 </div>
 
@@ -308,12 +310,15 @@
 
 <script>
     const payAmount = "{{ checkout_amount }}";          // plain number, for the count-up animation
+    {% if not qr_only %}
     const payAmountText = "{{ checkout_amount|inr }}";  // formatted for the button label
+    {% endif %}
     const isBookingPayment = {% if booking %}true{% else %}false{% endif %};
     const payBtnEl = document.getElementById('payBtn');
     const payBtnLabel = document.getElementById('payBtnLabel');
     let paying = false;   // true once the customer pressed Pay (stops the payment time countdown)
 
+    {% if not qr_only %}
     // ---- payment tabs (QR / Card / UPI). Online payment only, there is no cash option here. ----
     document.querySelectorAll('.method-tab').forEach(tab => {
         tab.addEventListener('click', () => {
@@ -330,6 +335,7 @@
                 : 'Pay ₹' + payAmountText;
         });
     });
+    {% endif %}
 
     // ---- real payment countdown ----
     // The server sends how many seconds are left. When it reaches 0, the server enforces expiry.
@@ -362,6 +368,7 @@
         payBtnLabel.textContent = 'Payment time is over';
     }
 
+    {% if not qr_only %}
     // UPI app selector
     document.querySelectorAll('.upi-app').forEach(app => {
         app.addEventListener('click', () => {
@@ -384,6 +391,7 @@
             else cardTypeIcon.textContent = '💳';
         });
     }
+    {% endif %}
 
     /* ===== success effects: chime, count-up, confetti ===== */
     const REDUCE = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

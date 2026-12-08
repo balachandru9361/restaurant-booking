@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.contrib.messages import get_messages
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
@@ -43,9 +44,9 @@ class TableHoldTests(TestCase):
         booking = TableBooking.objects.create(
             user=user, name=user.username, phone='9876543210', guests=guests,
             booking_date=when.date(), booking_time=when.time(), table=table,
-            status=status, amount_total=Decimal(guests * 500),
-            amount_advance=Decimal(guests * 250),
-            amount_paid=Decimal(guests * 250) if payment_status == 'paid' else Decimal('0'),
+            status=status, amount_total=Decimal('250.00'),
+            amount_advance=Decimal('250.00'),
+            amount_paid=Decimal('250.00') if payment_status == 'paid' else Decimal('0'),
             payment_status=payment_status,
             paid_at=timezone.now() if payment_status == 'paid' else None,
         )
@@ -72,13 +73,21 @@ class TableHoldTests(TestCase):
         booking = TableBooking.objects.get()
         self.assertIsNone(booking.table)                  # the admin chooses the table
         self.assertEqual(booking.status, 'pending_payment')
-        self.assertEqual(booking.amount_total, Decimal('1500.00'))
-        self.assertEqual(booking.amount_advance, Decimal('750.00'))
+        self.assertEqual(booking.amount_total, Decimal('250.00'))
+        self.assertEqual(booking.amount_advance, Decimal('250.00'))
         self.assertEqual(booking.payment_ref, f'MOCK-{booking.pk}')
         self.assertRedirects(resp, reverse('booking_payment', args=[booking.pk]), fetch_redirect_response=False)
         # a pending request holds nothing
         with patch('django.utils.timezone.now', return_value=at(19, 30)):
             self.assertEqual(table_status_map(), {})
+
+    def test_booking_form_shows_only_the_flat_booking_fee(self):
+        self.client.force_login(self.alice)
+        response = self.client.get(reverse('book_table'))
+        self.assertContains(response, 'Booking fee')
+        self.assertContains(response, 'Pay ₹250.00 &amp; Request Booking')
+        self.assertNotContains(response, 'Total estimate')
+        self.assertNotContains(response, 'Balance at restaurant')
 
     def test_booking_payment_is_owner_only_and_confirmation_is_idempotent(self):
         self.client.force_login(self.alice)
@@ -100,7 +109,7 @@ class TableHoldTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, 'pending_approval')
         self.assertEqual(booking.payment_status, 'paid')
-        self.assertEqual(booking.amount_paid, Decimal('500.00'))
+        self.assertEqual(booking.amount_paid, Decimal('250.00'))
         self.assertIsNotNone(booking.paid_at)
 
     def test_booking_payment_and_status_reuse_checkout_and_show_paid_state(self):
@@ -110,13 +119,25 @@ class TableHoldTests(TestCase):
 
         checkout = self.client.get(reverse('booking_payment', args=[booking.pk]))
         self.assertContains(checkout, 'Table Booking - 2 guests')
-        self.assertContains(checkout, '₹1,000.00')
-        self.assertContains(checkout, '₹500.00')
+        self.assertContains(checkout, 'Booking fee')
+        self.assertContains(checkout, '₹250.00')
+        self.assertContains(checkout, 'Open any UPI app')
+        self.assertContains(checkout, 'id="pane-qr"')
+        self.assertNotContains(checkout, 'Card Number')
+        self.assertNotContains(checkout, 'UPI ID')
+        self.assertNotContains(checkout, 'data-pane="card"')
+        self.assertNotContains(checkout, 'data-pane="upi"')
+        self.assertNotContains(checkout, 'const cardInput')
+        self.assertNotContains(checkout, "document.querySelectorAll('.upi-app')")
+        self.assertNotContains(checkout, 'Total estimate')
+        self.assertNotContains(checkout, 'Balance at restaurant')
 
         self.client.post(reverse('booking_payment_confirm', args=[booking.pk]))
         status = self.client.get(reverse('booking_status', args=[booking.pk]))
         self.assertContains(status, 'Payment received, waiting for admin approval')
-        self.assertContains(status, '₹500.00')
+        self.assertContains(status, 'Booking fee paid')
+        self.assertContains(status, '₹250.00')
+        self.assertNotContains(status, 'Balance at restaurant')
 
     def test_expire_bookings_command_expires_unpaid_and_refunds_overdue_once(self):
         self.client.force_login(self.alice)
@@ -140,6 +161,11 @@ class TableHoldTests(TestCase):
         self.assertEqual(paid.payment_status, 'refunded')
         self.assertEqual(paid.reject_reason, 'No response from restaurant')
         self.assertEqual(paid.refund_ref, f'RF-{paid.pk}')
+        self.assertIsNotNone(paid.refunded_at)
+
+        self.client.force_login(self.bob)
+        status = self.client.get(reverse('booking_status', args=[paid.pk]))
+        self.assertContains(status, f'Rs 250 refunded instantly. Refund ID: RF-{paid.pk}')
 
     def test_past_booking_time_is_rejected_by_form(self):
         self.client.force_login(self.alice)
@@ -296,6 +322,7 @@ class TableHoldTests(TestCase):
         self.admin_client()
         resp = self.client.get(reverse('dashboard:manage_bookings'))
         self.assertContains(resp, 'at least')
+        self.assertContains(resp, 'Paid ₹250.00')
 
     def test_manage_bookings_suggests_two_tables_for_seven_guests(self):
         self.book(self.alice, at(19, 0), guests=7, table=None, status='pending_approval')
@@ -431,13 +458,36 @@ class TableHoldTests(TestCase):
     def test_admin_reject_booking(self):
         booking = self.book(self.alice, at(19, 0), table=None, status='pending_approval')
         self.admin_client()
-        resp = self.client.post(reverse('dashboard:reject_booking', args=[booking.pk]),
-                                {'reason': 'Fully booked'})
+        with patch(
+            'dashboard.views.refund_booking_payment',
+            return_value={'status': 'refunded', 'ref': f'RF-{booking.pk}'},
+        ) as gateway_refund:
+            resp = self.client.post(
+                reverse('dashboard:reject_booking', args=[booking.pk]),
+                {'reason': 'Fully booked'},
+            )
+            success_messages = [str(message) for message in get_messages(resp.wsgi_request)]
+            self.client.post(
+                reverse('dashboard:reject_booking', args=[booking.pk]),
+                {'reason': 'Fully booked again'},
+            )
+        self.assertEqual(success_messages, ['Booking rejected and Rs 250 refunded'])
+        gateway_refund.assert_called_once()
         self.assertEqual(resp.status_code, 302)
         booking.refresh_from_db()
         self.assertEqual(booking.status, 'rejected')
         self.assertEqual(booking.payment_status, 'refunded')
         self.assertEqual(booking.refund_ref, f'RF-{booking.pk}')
+        self.assertIsNotNone(booking.refunded_at)
+
+        self.client.force_login(self.alice)
+        status = self.client.get(reverse('booking_status', args=[booking.pk]))
+        self.assertContains(status, f'Rs 250 refunded instantly. Refund ID: RF-{booking.pk}')
+        self.assertNotContains(status, '3-5 working days')
+
+        self.client.force_login(User.objects.get(username='admin'))
+        admin_page = self.client.get(reverse('dashboard:manage_bookings'))
+        self.assertContains(admin_page, f'Rs 250 refunded instantly. Refund ID: RF-{booking.pk}')
 
     # ---- dine-in orders keep the table closed until the order is finished ----
     def _order(self, user, status, created):
@@ -493,8 +543,8 @@ class BugFixRegressionTests(TestCase):
         return TableBooking.objects.create(
             user=self.alice, name='Alice', phone='9876543210', guests=guests,
             booking_date=self.day, booking_time='19:00', table=table, status=status,
-            amount_total=Decimal(guests * 500), amount_advance=Decimal(guests * 250),
-            amount_paid=Decimal(guests * 250) if payment_status == 'paid' else Decimal('0'),
+            amount_total=Decimal('250.00'), amount_advance=Decimal('250.00'),
+            amount_paid=Decimal('250.00') if payment_status == 'paid' else Decimal('0'),
             payment_status=payment_status,
             paid_at=timezone.now() if payment_status == 'paid' else None,
         )
