@@ -4,9 +4,10 @@
 {% block content %}
 <style>
   .bs-wrap { max-width: 760px; margin: 0 auto; padding: 24px 14px 70px; font-family: 'Inter', system-ui, sans-serif; color: #0f172a; }
-  .st-pending  { --a: #f59e0b; --a2: #fb923c; --glow: rgba(245,158,11,.38); --soft: #fff4d6; --ink: #b45309; }
-  .st-approved { --a: #22c55e; --a2: #34d399; --glow: rgba(34,197,94,.38);  --soft: #dcfce7; --ink: #15803d; }
+  .st-pending_payment, .st-pending_approval { --a: #f59e0b; --a2: #fb923c; --glow: rgba(245,158,11,.38); --soft: #fff4d6; --ink: #b45309; }
+  .st-confirmed { --a: #22c55e; --a2: #34d399; --glow: rgba(34,197,94,.38);  --soft: #dcfce7; --ink: #15803d; }
   .st-rejected { --a: #ef4444; --a2: #fb7185; --glow: rgba(239,68,68,.35);  --soft: #fee2e2; --ink: #b91c1c; }
+  .st-expired, .st-cancelled { --a: #94a3b8; --a2: #cbd5e1; --glow: rgba(148,163,184,.35); --soft: #e2e8f0; --ink: #475569; }
   .bs-root { --stage: #f1f5fb; position: relative; }
 
   /* ================= HERO ================= */
@@ -30,10 +31,10 @@
   .bs-badge svg { width: 136px; height: 136px; overflow: visible; position: relative; z-index: 2; }
   .bs-halo { position: absolute; inset: -18px; border-radius: 50%; background: radial-gradient(circle, var(--glow), transparent 68%); animation: bsPulse 2.4s ease-in-out infinite; }
   .bs-ring { fill: rgba(255,255,255,.04); stroke: var(--a); stroke-width: 6; stroke-linecap: round; }
-  .st-approved .bs-ring, .st-rejected .bs-ring { stroke-dasharray: 340; stroke-dashoffset: 340; animation: bsDraw .9s .15s ease forwards; }
+  .st-confirmed .bs-ring, .st-rejected .bs-ring { stroke-dasharray: 340; stroke-dashoffset: 340; animation: bsDraw .9s .15s ease forwards; }
   .bs-tick, .bs-cross { fill: none; stroke: var(--a); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 90; stroke-dashoffset: 90; animation: bsDraw .6s .9s ease forwards; filter: drop-shadow(0 0 8px var(--a)); }
   .bs-cross.c2 { animation-delay: 1.15s; }
-  .st-pending .bs-ring { stroke-dasharray: 100 240; transform-origin: 68px 68px; animation: bsSpin 1.7s linear infinite; }
+  .st-pending_payment .bs-ring, .st-pending_approval .bs-ring { stroke-dasharray: 100 240; transform-origin: 68px 68px; animation: bsSpin 1.7s linear infinite; }
   .bs-ring-bg { fill: none; stroke: rgba(255,255,255,.12); stroke-width: 6; }
   .bs-hourglass { position: absolute; z-index: 3; font-size: 46px; animation: bsFlip 2.6s ease-in-out infinite; }
   .bs-orbit { position: absolute; inset: -6px; z-index: 1; animation: bsSpin 4.5s linear infinite; }
@@ -166,7 +167,7 @@
 
       <div class="bs-badge">
         <div class="bs-halo"></div>
-        {% if booking.status == 'approved' %}
+        {% if booking.status == 'confirmed' %}
           <div class="bs-rays" id="bsRays"></div>
           <svg viewBox="0 0 136 136"><circle class="bs-ring" cx="68" cy="68" r="60"/><path class="bs-tick" d="M40 70 L60 90 L96 48"/></svg>
         {% elif booking.status == 'rejected' %}
@@ -178,34 +179,57 @@
         {% endif %}
       </div>
 
-      {% if booking.status == 'approved' %}
+      {% if booking.status == 'confirmed' %}
         <h1 class="bs-title">Booking Confirmed! &#127881;</h1>
         <p class="bs-sub">Wonderful news, {{ booking.name }}! Your booking is confirmed and your table is ready for you. Sit back, we will have everything ready.</p>
       {% elif booking.status == 'rejected' %}
         <h1 class="bs-title">Booking Not Accepted</h1>
-        <p class="bs-sub">Sorry {{ booking.name }}, we could not accept this request. Please try another date or time.</p>
+        <p class="bs-sub">Sorry {{ booking.name }}, we could not accept this request. Your advance payment has been refunded.</p>
         {% if booking.reject_reason %}<div class="bs-reason"><b>Reason:</b> {{ booking.reject_reason }}</div>{% endif %}
+        {% if booking.refund_ref %}<div class="bs-reason"><b>Refund reference:</b> {{ booking.refund_ref }}<br>Refund initiated, 3-5 working days.</div>{% endif %}
+      {% elif booking.status == 'expired' %}
+        <h1 class="bs-title">Payment Time Expired</h1>
+        <p class="bs-sub">Your booking request was not submitted because payment was not completed within 15 minutes.</p>
+      {% elif booking.status == 'pending_payment' %}
+        <h1 class="bs-title">Complete Your Advance Payment</h1>
+        <p class="bs-sub">Your booking is reserved for payment. Pay the advance within 15 minutes to send it for admin review.</p>
+      {% elif booking.status == 'pending_approval' %}
+        <h1 class="bs-title">Payment received, waiting for admin approval</h1>
+        <p class="bs-sub">Thanks {{ booking.name }}! The restaurant has received your advance payment and is reviewing your request.</p>
       {% else %}
-        {# A pending request holds no table. The admin picks the table(s) when approving. #}
-        <h1 class="bs-title">Request Received!</h1>
-        <p class="bs-sub">Thanks {{ booking.name }}! Our team will check your request and choose your table(s). This page turns green by itself the moment it is approved.</p>
+        <h1 class="bs-title">Booking Cancelled</h1>
+        <p class="bs-sub">This booking is closed.</p>
       {% endif %}
 
       <div class="bs-steps">
-        <div class="bs-step done"><div class="dot">&#10003;</div>Request sent</div>
-        {% if booking.status == 'pending' %}
-          <div class="bs-step now"><div class="dot">&#8987;</div>Admin review</div>
-          <div class="bs-step"><div class="dot">3</div>Confirmed</div>
-        {% elif booking.status == 'approved' %}
-          <div class="bs-step done"><div class="dot">&#10003;</div>Admin review</div>
-          <div class="bs-step done"><div class="dot">&#10003;</div>Confirmed</div>
+        {% if booking.status == 'pending_payment' %}
+          <div class="bs-step done"><div class="dot">&#10003;</div>Request</div>
+          <div class="bs-step now"><div class="dot">&#8987;</div>Payment</div>
+          <div class="bs-step"><div class="dot">3</div>Admin review</div>
+          <div class="bs-step"><div class="dot">4</div>Confirmed</div>
         {% else %}
-          <div class="bs-step done"><div class="dot">&#10003;</div>Admin review</div>
-          <div class="bs-step bad"><div class="dot">&#10005;</div>Not accepted</div>
+          <div class="bs-step done"><div class="dot">&#10003;</div>Request</div>
+          {% if booking.status == 'pending_approval' %}
+            <div class="bs-step done"><div class="dot">&#10003;</div>Payment</div>
+            <div class="bs-step now"><div class="dot">&#8987;</div>Admin review</div>
+            <div class="bs-step"><div class="dot">4</div>Confirmed</div>
+          {% elif booking.status == 'confirmed' %}
+            <div class="bs-step done"><div class="dot">&#10003;</div>Payment</div>
+            <div class="bs-step done"><div class="dot">&#10003;</div>Admin review</div>
+            <div class="bs-step done"><div class="dot">&#10003;</div>Confirmed</div>
+          {% elif booking.status == 'rejected' %}
+            <div class="bs-step done"><div class="dot">&#10003;</div>Payment</div>
+            <div class="bs-step done"><div class="dot">&#10003;</div>Admin review</div>
+            <div class="bs-step bad"><div class="dot">&#10005;</div>Rejected</div>
+          {% else %}
+            <div class="bs-step bad"><div class="dot">&#10005;</div>Payment</div>
+            <div class="bs-step"><div class="dot">2</div>Admin review</div>
+            <div class="bs-step"><div class="dot">3</div>Confirmed</div>
+          {% endif %}
         {% endif %}
       </div>
 
-      {% if booking.status != 'rejected' %}
+      {% if booking.status != 'rejected' and booking.status != 'expired' %}
       <div class="bs-count">
         <h3>Your booking time is in</h3>
         <div class="bs-count-row">
@@ -214,7 +238,7 @@
           <div class="bs-cbox"><b id="cdMins">0</b><span>Mins</span></div>
           <div class="bs-cbox"><b id="cdSecs">0</b><span>Secs</span></div>
         </div>
-        {% if booking.status == 'pending' %}<div class="bs-count-note">Final only after admin approval</div>{% endif %}
+        {% if booking.status == 'pending_payment' %}<div class="bs-count-note">Pay within 15 minutes to submit your booking.</div>{% elif booking.status == 'pending_approval' %}<div class="bs-count-note">Payment received, awaiting admin review.</div>{% endif %}
       </div>
       {% endif %}
     </div>
@@ -240,7 +264,7 @@
                   {% if booking.all_tables|length > 1 %}
                     <span class="tk-chip">&#129681; {{ booking.all_tables|length }} tables</span>
                   {% endif %}
-                {% elif booking.status == 'pending' %}
+                {% elif booking.status == 'pending_payment' or booking.status == 'pending_approval' %}
                   <span class="tk-chip">&#129681; Table assigned on approval</span>
                 {% else %}
                   <span class="tk-chip">&#129681; No table</span>
@@ -257,6 +281,11 @@
           <div class="tk-grid">
             <div class="tk-cell"><div class="tk-lab">Name</div><div class="tk-val">{{ booking.name }}</div></div>
             <div class="tk-cell"><div class="tk-lab">Phone</div><div class="tk-val">{{ booking.phone }}</div></div>
+            <div class="tk-cell"><div class="tk-lab">{% if booking.payment_status == 'paid' or booking.payment_status == 'refunded' %}Advance paid{% else %}Advance payable{% endif %}</div><div class="tk-val">₹{% if booking.payment_status == 'paid' or booking.payment_status == 'refunded' %}{{ booking.amount_paid|inr }}{% else %}{{ booking.amount_advance|inr }}{% endif %}</div></div>
+            <div class="tk-cell"><div class="tk-lab">Balance at restaurant</div><div class="tk-val">₹{{ booking.amount_balance|inr }}</div></div>
+            {% if booking.refund_ref %}
+            <div class="tk-cell full"><div class="tk-lab">Refund</div><div class="tk-val">{{ booking.refund_ref }} <small>Refund initiated, 3-5 working days</small></div></div>
+            {% endif %}
             <div class="tk-cell full">
               <div class="tk-lab">Your table{{ booking.all_tables|length|pluralize }}</div>
               <div class="tk-val">
@@ -271,7 +300,7 @@
                     {# all_tables is sorted by table number: Table 1, Table 2, Table 5 #}
                     {% for t in booking.all_tables %}<span class="tk-tchip" style="animation-delay: calc(1.3s + {{ forloop.counter0 }} * .12s)">Table {{ t.number }}</span>{% endfor %}
                   </div>
-                {% elif booking.status == 'pending' %}
+                {% elif booking.status == 'pending_payment' or booking.status == 'pending_approval' %}
                   Will be chosen by our team when your request is approved
                 {% else %}
                   Not assigned
@@ -286,18 +315,20 @@
           <div class="tk-bar" id="bsBarcode"></div>
           <div class="tk-code">CHANDRU &middot; {{ booking.id }} &middot; {{ booking.booking_date|date:"dmY" }}</div>
 
-          <div class="tk-stamp">{% if booking.status == 'approved' %}CONFIRMED{% elif booking.status == 'rejected' %}REJECTED{% else %}PENDING{% endif %}</div>
+          <div class="tk-stamp">{% if booking.status == 'confirmed' %}CONFIRMED{% elif booking.status == 'rejected' %}REJECTED{% elif booking.status == 'expired' %}EXPIRED{% else %}PENDING{% endif %}</div>
         </div>
       </div>
 
       <div class="bs-actions">
-        {% if booking.status != 'rejected' %}<button type="button" class="bs-btn" id="btnCal">&#128197; Add to Calendar</button>{% endif %}
+        {% if booking.status != 'rejected' and booking.status != 'expired' %}<button type="button" class="bs-btn" id="btnCal">&#128197; Add to Calendar</button>{% endif %}
         <button type="button" class="bs-btn" onclick="window.print()">&#128424;&#65039; Print</button>
         <button type="button" class="bs-btn" id="btnShare">&#128279; Share</button>
       </div>
       <div class="bs-actions" style="margin-top:14px">
-        {% if booking.status == 'rejected' %}
+        {% if booking.status == 'rejected' or booking.status == 'expired' %}
           <a class="bs-btn main" href="{% url 'book_table' %}">Book Another Table</a>
+        {% elif booking.status == 'pending_payment' %}
+          <a class="bs-btn main" href="{% url 'booking_payment' booking.pk %}">Pay ₹{{ booking.amount_advance|inr }} now</a>
         {% else %}
           <a class="bs-btn main" href="{% url 'home' %}">Back to Home</a>
         {% endif %}
@@ -305,8 +336,10 @@
         <a class="bs-btn" href="{% url 'booking_history' %}">My Bookings</a>
       </div>
 
-      {% if booking.status == 'pending' %}
-        <div class="bs-live"><i></i>Checking for admin approval automatically...</div>
+      {% if booking.status == 'pending_approval' %}
+        <div class="bs-live"><i></i>Payment received, waiting for admin approval. This page updates automatically.</div>
+      {% elif booking.status == 'pending_payment' %}
+        <div class="bs-live"><i></i>Complete payment to submit your booking request.</div>
       {% endif %}
     </div>
   </div>
@@ -450,7 +483,7 @@
     try { sessionStorage.setItem(confettiKey, '1'); } catch (e) {}
     setTimeout(confetti, 500);
   }
-  if (status === 'approved' && !reduce && !confettiSeen) {
+  if (status === 'confirmed' && !reduce && !confettiSeen) {
     if (document.visibilityState === 'visible') {
       playConfettiOnce();
     } else {
@@ -465,9 +498,9 @@
   }
 
   // ---------- Live check ----------
-  // Runs while the booking is pending (waiting for the admin) AND after it is approved,
+  // Runs while payment or admin review is pending AND after it is confirmed,
   // so when the admin changes the status or the table(s), this page updates by itself.
-  if (status === 'pending' || status === 'approved') {
+  if (status === 'pending_payment' || status === 'pending_approval' || status === 'confirmed') {
     setInterval(function () {
       fetch(window.location.href, { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) { return r.text(); })

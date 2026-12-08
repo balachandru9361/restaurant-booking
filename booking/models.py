@@ -361,13 +361,19 @@ class TableBooking(models.Model):
         ('other', 'Other'),
     ]
 
-    # A booking waits for the admin before it is confirmed.
-    # 'cancelled' means the customer cancelled it; the record is kept.
+    # A paid request waits for the admin before it is confirmed.
     STATUS_CHOICES = [
-        ('pending', 'Waiting for admin approval'),
-        ('approved', 'Approved'),
+        ('pending_payment', 'Waiting for payment'),
+        ('pending_approval', 'Paid - waiting for admin approval'),
+        ('confirmed', 'Confirmed'),
         ('rejected', 'Rejected'),
+        ('expired', 'Payment expired'),
         ('cancelled', 'Cancelled'),
+    ]
+    PAYMENT_STATUS_CHOICES = [
+        ('unpaid', 'Unpaid'),
+        ('paid', 'Paid'),
+        ('refunded', 'Refunded'),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='table_bookings')
@@ -395,9 +401,22 @@ class TableBooking(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
 
+    amount_total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    amount_advance = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    payment_status = models.CharField(
+        max_length=12, choices=PAYMENT_STATUS_CHOICES, default='unpaid', db_index=True,
+    )
+    payment_ref = models.CharField(max_length=100, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    refund_ref = models.CharField(max_length=100, blank=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)
+    reject_reason = models.TextField(blank=True)
+
     # Admin approval
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
-    reject_reason = models.CharField(max_length=200, blank=True)
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default='pending_payment', db_index=True,
+    )
     decided_at = models.DateTimeField(null=True, blank=True)
 
     # The admin clicks "Open Table" to free the booked tables.
@@ -451,6 +470,10 @@ class TableBooking(models.Model):
         if len(set(caps)) == 1:
             return f"{caps[0]} seats per table"
         return " + ".join(str(c) for c in caps) + f" = {sum(caps)} seats"
+
+    @property
+    def amount_balance(self):
+        return max(self.amount_total - self.amount_advance, 0)
 
     def __str__(self):
         return f"{self.name} - {self.booking_date} {self.booking_time}"

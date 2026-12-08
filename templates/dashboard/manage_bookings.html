@@ -39,7 +39,7 @@
     border-left: 4px solid #9b59b6;
   }
   .mini-stat.s-pending  { border-left-color: #f59e0b; }
-  .mini-stat.s-approved { border-left-color: #22c55e; }
+  .mini-stat.s-confirmed { border-left-color: #22c55e; }
   .mini-stat.s-rejected { border-left-color: #ef4444; }
   .mini-stat.s-cancelled { border-left-color: #94a3b8; }
   .mini-stat.s-pending.has-pending { animation: pendingGlow 1.8s ease-in-out infinite; }
@@ -117,8 +117,9 @@
     animation: fadeSlide 0.3s ease backwards;
     border-left: 5px solid #22c55e;
   }
-  .booking-card.is-pending  { border-left-color: #f59e0b; background: #fffdf5; }
+  .booking-card.is-pending_payment, .booking-card.is-pending_approval { border-left-color: #f59e0b; background: #fffdf5; }
   .booking-card.is-rejected { border-left-color: #ef4444; opacity: 0.85; }
+  .booking-card.is-expired { border-left-color: #94a3b8; background: #f8fafc; opacity: 0.8; }
   /* Cancelled by the customer: kept as a record, shown greyed out */
   .booking-card.is-cancelled { border-left-color: #94a3b8; background: #f8fafc; opacity: 0.8; }
   /* The table has been held for 2 hours or more, so the admin should check it */
@@ -211,8 +212,9 @@
   .hold-badge.overdue  { background: #fff1e0; color: #c2570c; }
   .hold-badge.notable  { background: #f0f0f3; color: #666; }
   .hold-badge.opened   { background: #e3f9ec; color: #1e8e4e; }
-  .hold-badge.pending  { background: #fef3c7; color: #92400e; animation: blink 1.6s ease-in-out infinite; }
+  .hold-badge.pending_payment, .hold-badge.pending_approval { background: #fef3c7; color: #92400e; animation: blink 1.6s ease-in-out infinite; }
   .hold-badge.rejected { background: #fee2e2; color: #b91c1c; }
+  .hold-badge.expired { background: #e5e7eb; color: #4b5563; }
   .hold-badge.cancelled { background: #e5e7eb; color: #4b5563; }
   @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.55; } }
   .table-pill { background: #eef2ff; color: #4f46e5; padding: 2px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
@@ -343,7 +345,6 @@
     font-size: 14px; font-family: inherit;
   }
   .rj-other:focus { outline: none; border-color: #ef4444; box-shadow: 0 0 0 4px rgba(239,68,68,0.1); }
-  .rj-other[hidden] { display: none; }
   .rj-note { font-size: 12px; color: #999; margin-bottom: 14px; }
   .rj-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
   .rj-confirm {
@@ -376,13 +377,13 @@
     <div class="emoji">📅</div>
     <div><div class="num">{{ status_counts.all }}</div><div class="lbl">Total Bookings</div></div>
   </div>
-  <div class="mini-stat s-pending {% if status_counts.pending %}has-pending{% endif %}">
+  <div class="mini-stat s-pending {% if status_counts.pending_approval %}has-pending{% endif %}">
     <div class="emoji">⏳</div>
-    <div><div class="num">{{ status_counts.pending }}</div><div class="lbl">Waiting</div></div>
+    <div><div class="num">{{ status_counts.pending_approval }}</div><div class="lbl">Paid · Waiting</div></div>
   </div>
-  <div class="mini-stat s-approved">
+  <div class="mini-stat s-confirmed">
     <div class="emoji">✅</div>
-    <div><div class="num">{{ status_counts.approved }}</div><div class="lbl">Approved</div></div>
+    <div><div class="num">{{ status_counts.confirmed }}</div><div class="lbl">Confirmed</div></div>
   </div>
   <div class="mini-stat s-rejected">
     <div class="emoji">❌</div>
@@ -416,14 +417,18 @@
 <div class="filter-tabs status-row">
   <a class="filter-tab {% if not status %}active{% endif %}"
      href="?tab={{ tab }}{% if q %}&q={{ q|urlencode }}{% endif %}">Any status <span class="c">{{ status_counts.all }}</span></a>
-  <a class="filter-tab {% if status == 'pending' %}active{% endif %}"
-     href="?tab={{ tab }}&status=pending{% if q %}&q={{ q|urlencode }}{% endif %}">⏳ Waiting <span class="c">{{ status_counts.pending }}</span></a>
-  <a class="filter-tab {% if status == 'approved' %}active{% endif %}"
-     href="?tab={{ tab }}&status=approved{% if q %}&q={{ q|urlencode }}{% endif %}">✅ Approved <span class="c">{{ status_counts.approved }}</span></a>
+  <a class="filter-tab {% if status == 'paid_pending' %}active{% endif %}"
+     href="?tab={{ tab }}&status=paid_pending{% if q %}&q={{ q|urlencode }}{% endif %}">💳 Paid and Pending <span class="c">{{ status_counts.paid_pending }}</span></a>
+  <a class="filter-tab {% if status == 'pending_payment' %}active{% endif %}"
+     href="?tab={{ tab }}&status=pending_payment{% if q %}&q={{ q|urlencode }}{% endif %}">💰 Awaiting Payment <span class="c">{{ status_counts.pending_payment }}</span></a>
+  <a class="filter-tab {% if status == 'confirmed' %}active{% endif %}"
+     href="?tab={{ tab }}&status=confirmed{% if q %}&q={{ q|urlencode }}{% endif %}">✅ Confirmed <span class="c">{{ status_counts.confirmed }}</span></a>
   <a class="filter-tab {% if status == 'rejected' %}active{% endif %}"
      href="?tab={{ tab }}&status=rejected{% if q %}&q={{ q|urlencode }}{% endif %}">❌ Rejected <span class="c">{{ status_counts.rejected }}</span></a>
   <a class="filter-tab {% if status == 'cancelled' %}active{% endif %}"
      href="?tab={{ tab }}&status=cancelled{% if q %}&q={{ q|urlencode }}{% endif %}">🚫 Cancelled <span class="c">{{ status_counts.cancelled }}</span></a>
+  <a class="filter-tab {% if status == 'expired' %}active{% endif %}"
+     href="?tab={{ tab }}&status=expired{% if q %}&q={{ q|urlencode }}{% endif %}">⌛ Expired <span class="c">{{ status_counts.expired }}</span></a>
 </div>
 
 <div class="bookings-list" id="bookingsList">
@@ -447,10 +452,14 @@
           <span class="occasion-tag">{{ booking.get_occasion_display }}</span>
         {% endif %}
 
-        {% if booking.hold_state == 'pending' %}
-          <span class="hold-badge pending">⏳ Waiting for approval</span>
+        {% if booking.hold_state == 'pending_payment' %}
+          <span class="hold-badge pending_payment">💰 Awaiting payment</span>
+        {% elif booking.hold_state == 'pending_approval' %}
+          <span class="hold-badge pending_approval">⏳ Paid · Waiting for approval</span>
         {% elif booking.hold_state == 'rejected' %}
           <span class="hold-badge rejected">❌ Rejected</span>
+        {% elif booking.hold_state == 'expired' %}
+          <span class="hold-badge expired">⌛ Payment expired</span>
         {% elif booking.hold_state == 'cancelled' %}
           <span class="hold-badge cancelled">🚫 Cancelled by customer</span>
         {% elif booking.hold_state == 'active' %}
@@ -474,29 +483,35 @@
         {% if booking.special_request %}
           <span>📝 Has notes</span>
         {% endif %}
+        <span class="hold-badge {% if booking.payment_status == 'paid' %}opened{% elif booking.payment_status == 'refunded' %}rejected{% else %}notable{% endif %}">
+          {% if booking.payment_status == 'paid' %}Paid ₹{{ booking.amount_paid|inr }}{% elif booking.payment_status == 'refunded' %}Refunded ₹{{ booking.amount_paid|inr }}{% else %}Payment: {{ booking.get_payment_status_display }}{% endif %}
+        </span>
       </div>
       {# Time since the booked time while the table is still held. Hidden until the booked time arrives. #}
-      {% if booking.status == 'approved' and booking.ui_tables and booking.hold_state == 'active' or booking.status == 'approved' and booking.ui_tables and booking.hold_state == 'overdue' %}
+      {% if booking.status == 'confirmed' and booking.ui_tables and booking.hold_state == 'active' or booking.status == 'confirmed' and booking.ui_tables and booking.hold_state == 'overdue' %}
         <div class="held-elapsed" hidden data-since="{{ booking.booking_date|date:'Y-m-d' }}T{{ booking.booking_time|time:'H:i' }}:00"></div>
       {% endif %}
       {% if booking.special_request %}
         <div class="note">"{{ booking.special_request|truncatechars:80 }}"</div>
       {% endif %}
-      {% if booking.status == 'rejected' and booking.reject_reason %}
-        <div class="reject-reason">Reason: {{ booking.reject_reason }}</div>
+          {% if booking.status == 'rejected' and booking.reject_reason %}
+            <div class="reject-reason">Reason: {{ booking.reject_reason }}</div>
+          {% endif %}
+      {% if booking.status == 'rejected' and booking.payment_status == 'refunded' %}
+        <div class="reject-reason">Refund initiated · {{ booking.refund_ref }}</div>
       {% endif %}
     </div>
 
     <div class="guests-badge">👥 {{ booking.guests }}</div>
 
-    {% if booking.status == 'pending' %}
+    {% if booking.status == 'pending_approval' %}
     <div class="decide-box">
       <button type="button" class="btn-approve btn-open-panel" data-panel="panel-{{ booking.pk }}">✅ Approve</button>
       <button type="button" class="btn-reject" data-form="reject-{{ booking.pk }}" data-name="{{ booking.name }}">❌ Reject</button>
     </div>
     {% endif %}
 
-    {% if booking.status == 'approved' and booking.ui_tables and booking.hold_state == 'active' or booking.status == 'approved' and booking.ui_tables and booking.hold_state == 'overdue' %}
+    {% if booking.status == 'confirmed' and booking.ui_tables and booking.hold_state == 'active' or booking.status == 'confirmed' and booking.ui_tables and booking.hold_state == 'overdue' %}
     {# Opening one table opens the whole booking (all its tables) #}
     <form method="post" action="{% url 'dashboard:open_table' booking.ui_tables.0.pk %}" class="open-form">
       {% csrf_token %}
@@ -510,7 +525,7 @@
       <div class="time">{{ booking.booking_time|time:"g:i A" }}</div>
     </div>
 
-    {% if booking.status == 'pending' %}
+    {% if booking.status == 'pending_approval' %}
     <!-- Reject: a plain form, the reason is filled in by the reason popup -->
     <form id="reject-{{ booking.pk }}" method="post" action="{% url 'dashboard:reject_booking' booking.pk %}" hidden>
       {% csrf_token %}
@@ -599,7 +614,7 @@
       <button type="button" class="rj-chip" data-reason="__other__">✍️ Other (type your own)</button>
     </div>
 
-    <textarea class="rj-other" id="rjOther" maxlength="200" placeholder="Type your reason here..." hidden></textarea>
+    <textarea class="rj-other" id="rjOther" maxlength="2000" placeholder="Type your optional reason here..."></textarea>
     <div class="rj-note">Reason is optional. You can reject without selecting any reason.</div>
 
     <div class="rj-actions">
@@ -695,7 +710,7 @@
     rjReason = '';
     rjName.textContent = name || '';
     rjOther.value = '';
-    rjOther.hidden = true;
+    rjOther.hidden = false;
     rjConfirm.disabled = false;
     rjGrid.querySelectorAll('.rj-chip').forEach(function (c) { c.classList.remove('selected'); });
     rjModal.hidden = false;
@@ -713,24 +728,18 @@
     if (chip.classList.contains('selected')) {
       chip.classList.remove('selected');
       rjReason = '';
-      rjOther.hidden = true;
       return;
     }
     rjGrid.querySelectorAll('.rj-chip').forEach(function (c) { c.classList.remove('selected'); });
     chip.classList.add('selected');
     rjReason = chip.dataset.reason;
-    rjOther.hidden = (rjReason !== '__other__');
-    if (!rjOther.hidden) rjOther.focus();
+    rjOther.focus();
   });
 
   rjConfirm.addEventListener('click', function () {
     if (!rjForm) return;
     let reason = '';
-    if (rjReason === '__other__') {
-      reason = rjOther.value.trim();
-    } else {
-      reason = rjReason;
-    }
+    reason = rjOther.value.trim() || (rjReason === '__other__' ? '' : rjReason);
     rjForm.querySelector('input[name="reason"]').value = reason;
     rjConfirm.disabled = true;     // no double click
     rjForm.submit();

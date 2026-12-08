@@ -39,6 +39,7 @@ from booking.availability import (
     release_table, table_status_map, upcoming_status_map, walkin_free_seats,
     table_available_seats, walkin_blocked_table_ids,
 )
+from payments.gateway import refund as refund_booking_payment
 from orders.models import Order, OrderItem, Coupon
 from orders.services import process_order_refund, release_cancelled_order_seats
 
@@ -362,7 +363,7 @@ def _booking_slot_conflicts(booking):
     conflicts = {}
 
     earlier = (TableBooking.objects
-               .filter(status='approved', released=False,
+               .filter(status='confirmed', released=False,
                        booking_date__gte=d - timedelta(days=1), booking_date__lte=d)
                .filter(Q(booking_date__lt=d) | Q(booking_time__lte=t))
                .exclude(pk=booking.pk)
@@ -440,7 +441,9 @@ def manage_bookings(request):
         tab = 'all'
 
     status = request.GET.get('status', '').strip()
-    if status:
+    if status == 'paid_pending':
+        qs = qs.filter(status='pending_approval', payment_status='paid')
+    elif status:
         qs = qs.filter(status=status)
 
     q = request.GET.get('q', '').strip()
@@ -458,9 +461,14 @@ def manage_bookings(request):
     by_status = dict(TableBooking.objects.values_list('status').annotate(n=Count('id')))
     status_counts = {
         'all': sum(by_status.values()),
-        'pending': by_status.get('pending', 0),
-        'approved': by_status.get('approved', 0),
+        'pending_payment': by_status.get('pending_payment', 0),
+        'pending_approval': by_status.get('pending_approval', 0),
+        'paid_pending': TableBooking.objects.filter(
+            status='pending_approval', payment_status='paid',
+        ).count(),
+        'confirmed': by_status.get('confirmed', 0),
         'rejected': by_status.get('rejected', 0),
+        'expired': by_status.get('expired', 0),
         'cancelled': by_status.get('cancelled', 0),
     }
 
@@ -491,11 +499,15 @@ def manage_bookings(request):
         b.ui_options = []
 
         # CHANGED: hold_state has no timer. States:
-        # pending / rejected / cancelled / opened / upcoming / active / overdue / no_table
-        if b.status == 'pending':
-            b.hold_state = 'pending'
+        # pending payment / pending approval / rejected / cancelled / opened / upcoming / active / overdue / no_table
+        if b.status == 'pending_payment':
+            b.hold_state = 'pending_payment'
+        elif b.status == 'pending_approval':
+            b.hold_state = 'pending_approval'
         elif b.status == 'rejected':
             b.hold_state = 'rejected'
+        elif b.status == 'expired':
+            b.hold_state = 'expired'
         elif b.status == 'cancelled':
             b.hold_state = 'cancelled'      # cancelled by the customer, holds no table
         elif b.released:
@@ -511,8 +523,8 @@ def manage_bookings(request):
             else:
                 b.hold_state = 'active'
 
-        # Pending bookings: build the table choices for the approve screen
-        if b.status == 'pending':
+        # Paid bookings awaiting review: build the table choices for approval.
+        if b.status == 'pending_approval':
             conflicts = _slot_conflicts(b)
             if b.ui_tables:
                 suggested = {t.id for t in b.ui_tables}      # tables chosen before (old bookings)
@@ -1545,12 +1557,12 @@ def delete_table(request, pk):
     today = timezone.localdate()
     live_bookings = (TableBooking.objects
                      .filter(Q(table=table) | Q(extra_tables=table),
-                             status__in=['pending', 'approved'],
+                             status__in=['pending_payment', 'pending_approval', 'confirmed'],
                              released=False)
                      .distinct())
     has_live_booking = False
     for b in live_bookings:
-        if b.status == 'approved' or b.booking_date >= today:
+        if b.status == 'confirmed' or b.booking_date >= today:
             has_live_booking = True
             break
     if has_live_booking:
@@ -2294,7 +2306,7 @@ def server_dashboard(request):
     # Extra tables are loaded too: in the template use {{ b.table_numbers }} and
     # {{ b.total_seats }} (they read booking.all_tables, the same data the customer sees).
     todays_bookings = list(TableBooking.objects
-                          .filter(booking_date=timezone.localdate(), status='approved')
+                          .filter(booking_date=timezone.localdate(), status='confirmed')
                           .select_related('table')
                           .prefetch_related('extra_tables')
                           .order_by('booking_time'))
@@ -2960,7 +2972,8 @@ def admin_poll(request):
     # Bookings: pending ones + yesterday onwards
     bookings = list(
         TableBooking.objects
-        .filter(Q(booking_date__gte=today - timedelta(days=1)) | Q(status='pending'))
+        .filter(Q(booking_date__gte=today - timedelta(days=1))
+                | Q(status__in=['pending_payment', 'pending_approval']))
         .order_by('id')
         .values_list('id', 'status', 'released', 'table_id', 'booking_date', 'booking_time'))
 
@@ -3080,7 +3093,7 @@ def _email_booking(booking, subject, body):
 @admin_required
 @require_POST
 def approve_booking(request, pk):
-    """pending -> approved. The admin chooses the table(s) here.
+    """pending_approval -> confirmed. The admin chooses the table(s) here.
 
     POST fields:
       tables = one or more table ids (checkboxes / multi-select named 'tables')
@@ -3107,8 +3120,11 @@ def approve_booking(request, pk):
         # cannot be taken on the nullable side of a join.
         booking = get_object_or_404(TableBooking.objects.select_for_update(), pk=pk)
 
-        if booking.status != 'pending':
+        if booking.status != 'pending_approval':
             messages.error(request, f'Booking #{booking.pk} is already {booking.status}.')
+            return redirect('dashboard:manage_bookings')
+        if booking.amount_total > 0 and booking.payment_status != 'paid':
+            messages.error(request, f'Booking #{booking.pk} has not completed payment.')
             return redirect('dashboard:manage_bookings')
 
         if ids:
@@ -3159,7 +3175,7 @@ def approve_booking(request, pk):
             return redirect('dashboard:manage_bookings')
 
         booking.table = tables[0]
-        booking.status = 'approved'
+        booking.status = 'confirmed'
         booking.decided_at = timezone.now()
         booking.save(update_fields=['status', 'table', 'decided_at'])
         booking.extra_tables.set(tables[1:])
@@ -3180,28 +3196,37 @@ def approve_booking(request, pk):
 @admin_required
 @require_POST
 def reject_booking(request, pk):
-    """pending -> rejected. The reason is saved (if the model has a reason field) and emailed."""
-    reason = (request.POST.get('reason') or '').strip()[:200]
+    """Reject a paid request and initiate its refund before finalizing rejection."""
+    reason = (request.POST.get('reason') or '').strip()[:2000]
 
     with transaction.atomic():
         # No select_related('table'): a pending booking may have no table yet
         booking = get_object_or_404(TableBooking.objects.select_for_update(), pk=pk)
 
-        if booking.status != 'pending':
+        if booking.status != 'pending_approval':
             messages.error(request, f'Booking #{booking.pk} is already {booking.status}.')
             return redirect('dashboard:manage_bookings')
 
+        refund_result = None
+        if booking.payment_status == 'paid':
+            try:
+                refund_result = refund_booking_payment(booking)
+            except NotImplementedError as exc:
+                messages.error(request, str(exc))
+                return redirect('dashboard:manage_bookings')
+            if refund_result.get('status') != 'refunded':
+                messages.error(request, f'Could not refund booking #{booking.pk}; it remains awaiting review.')
+                return redirect('dashboard:manage_bookings')
+            booking.payment_status = 'refunded'
+            booking.refund_ref = refund_result.get('ref', '')
+            booking.refunded_at = timezone.now()
+
         booking.status = 'rejected'
         booking.decided_at = timezone.now()
-        fields = ['status', 'decided_at']
-
-        model_fields = {f.name for f in TableBooking._meta.get_fields()}
-        for reason_field in ('reject_reason', 'rejection_reason', 'admin_note', 'reason'):
-            if reason_field in model_fields:
-                setattr(booking, reason_field, reason)
-                fields.append(reason_field)
-                break
-
+        booking.reject_reason = reason
+        fields = ['status', 'decided_at', 'reject_reason']
+        if refund_result is not None:
+            fields += ['payment_status', 'refund_ref', 'refunded_at']
         booking.save(update_fields=fields)
 
     _email_booking(
@@ -3214,5 +3239,6 @@ def reject_booking(request, pk):
         f"Please try another time. We are sorry for the trouble.\n\n"
         f"Chandru Restaurant",
     )
-    messages.success(request, f'Booking #{booking.pk} rejected.')
+    refund_message = ' Refund initiated.' if booking.payment_status == 'refunded' else ''
+    messages.success(request, f'Booking #{booking.pk} rejected.{refund_message}')
     return redirect('dashboard:manage_bookings')

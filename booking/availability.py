@@ -69,7 +69,7 @@ def booking_window(booking):
 
 def _is_confirmed_booking(hold):
     """True for an admin-approved booking hold."""
-    return hold.kind == 'booking' and getattr(hold.obj, 'status', 'approved') == 'approved'
+    return hold.kind == 'booking' and getattr(hold.obj, 'status', 'confirmed') == 'confirmed'
 
 
 def _counts_by_seats(hold):
@@ -96,12 +96,12 @@ def get_holds():
     now = timezone.now()
     holds = []
 
-    # Only APPROVED bookings hold tables. A pending request holds nothing
+    # Only CONFIRMED bookings hold tables. A pending request holds nothing
     # (the admin chooses the table(s) when approving), and a rejected one never does.
     # A booking for a big party holds its extra tables too.
     bookings = (
         TableBooking.objects.filter(
-            status='approved',
+            status='confirmed',
             table__isnull=False,
             released=False,
         )

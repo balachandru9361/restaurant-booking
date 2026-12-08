@@ -1239,7 +1239,7 @@
         <span class="board-count">{{ todays_bookings|length }}</span>
       </div>
       {% for booking in todays_bookings %}
-        <div class="booking-row{% if booking.status == 'pending' %} is-pending{% elif booking.status == 'rejected' %} is-rejected{% else %} is-{{ booking.ui_state }}{% endif %}">
+        <div class="booking-row{% if booking.status == 'pending_payment' or booking.status == 'pending_approval' %} is-pending{% elif booking.status == 'rejected' %} is-rejected{% else %} is-{{ booking.ui_state }}{% endif %}">
           <div>
             <div class="booking-name">{{ booking.name }} · {{ booking.guests }} guest{{ booking.guests|pluralize }}
               {% if booking.ui_state == 'completed' %}<span class="bk-state completed">✅ Completed · table opened</span>
@@ -1251,7 +1251,7 @@
               {# It is the SAME data the customer sees on the booking pass, always sorted: Tables 1, 2, 5 #}
               {% if booking.has_tables %}
                 <span class="booking-tables">🪑 {{ booking.table_numbers }}</span> · {{ booking.total_seats }} seats
-              {% elif booking.status == 'pending' %}
+              {% elif booking.status == 'pending_payment' or booking.status == 'pending_approval' %}
                 ⏳ Table not chosen yet (waiting for admin)
               {% elif booking.status == 'rejected' %}
                 ❌ Rejected

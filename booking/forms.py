@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 from django import forms
 from django.utils import timezone
 from .models import TableBooking, Table
@@ -16,8 +17,8 @@ def tables_needed(guests):
 class TableBookingForm(forms.ModelForm):
     """Customer booking form.
 
-    The customer does not pick a table. The booking is saved as
-    'pending' with no table, and the admin chooses the table(s) when approving.
+    The customer does not pick a table. The request moves from payment to admin
+    approval, and the admin assigns the table(s) when confirming it.
     """
 
     guests = forms.IntegerField(
@@ -71,11 +72,14 @@ class TableBookingForm(forms.ModelForm):
         cleaned = super().clean()
         booking_date = cleaned.get('booking_date')
         booking_time = cleaned.get('booking_time')
-        if booking_date and booking_time and booking_date == timezone.localdate():
-            if booking_time <= timezone.localtime().time():
+        if booking_date and booking_time:
+            requested_slot = timezone.make_aware(
+                datetime.combine(booking_date, booking_time)
+            )
+            if requested_slot <= timezone.now():
                 self.add_error(
                     'booking_time',
-                    'That time has already passed today. Please choose a later time.'
+                    'That time has already passed. Please choose a future date and time.'
                 )
         return cleaned
 

@@ -154,18 +154,31 @@
                     <div class="merchant-name"> CHANDRU RESTAURANT</div>
                     <div class="merchant-sub">Chettinad &amp; South Indian</div>
                 </div>
-                <span class="order-id-badge">Order #{{ order.id }}</span>
+                <span class="order-id-badge">{% if booking %}Booking #{{ booking.id }}{% else %}Order #{{ order.id }}{% endif %}</span>
             </div>
 
-            {% if order.customer_name %}
+            {% if booking %}
+            <div class="customer-box">
+                👤 <strong>{{ booking.name }}</strong> · 📞 {{ booking.phone }}
+            </div>
+            {% elif order.customer_name %}
             <div class="customer-box">
                 👤 <strong>{{ order.customer_name }}</strong>
                 {% if order.customer_phone %} · 📞 {{ order.customer_phone }}{% endif %}
             </div>
             {% endif %}
 
-            <div class="order-items-label">Order Summary</div>
+            <div class="order-items-label">{% if booking %}Booking Summary{% else %}Order Summary{% endif %}</div>
             <div class="order-items">
+                {% if booking %}
+                <div class="order-item-row">
+                    <span class="item-dot"></span>
+                    <span class="item-name">Table Booking - {{ booking.guests }} guests - {{ booking.booking_date|date:"d M Y" }}, {{ booking.booking_time|time:"g:i A" }} - {{ booking.get_occasion_display }}</span>
+                </div>
+                <div class="order-item-row"><span class="item-name">Total</span><span class="item-price">₹{{ booking.amount_total|inr }}</span></div>
+                <div class="order-item-row"><span class="item-name">Advance ({{ advance_percent }}%)</span><span class="item-price">₹{{ booking.amount_advance|inr }}</span></div>
+                <div class="order-item-row"><span class="item-name">Balance at restaurant</span><span class="item-price">₹{{ booking.amount_balance|inr }}</span></div>
+                {% else %}
                 {% for item in order.items.all %}
                 <div class="order-item-row">
                     <span class="item-dot"></span>
@@ -173,11 +186,12 @@
                     <span class="item-price">₹{{ item.subtotal|inr }}</span>
                 </div>
                 {% endfor %}
+                {% endif %}
             </div>
 
             <div class="order-total-row">
                 <span class="lab">Amount payable</span>
-                <span class="amt">₹{{ order.total_amount|inr }}</span>
+                <span class="amt">₹{{ checkout_amount|inr }}</span>
             </div>
 
             <div class="secure-note">🔒 Payments are encrypted and 100% secure</div>
@@ -197,7 +211,7 @@
         <div class="pay-panel">
             <div class="pay-header">
                 <div class="brand"><span class="lock-icon">🔒</span> Secure Checkout</div>
-                <div class="lock">Razorpay Mock</div>
+                {% if payment_mode == 'mock' %}<div class="lock">Razorpay Mock</div>{% else %}<div class="lock">Razorpay</div>{% endif %}
             </div>
 
             <div class="method-tabs">
@@ -206,15 +220,15 @@
                 <div class="method-tab" data-pane="upi"><span class="tab-icon">📱</span>UPI</div>
             </div>
 
-            <form id="payForm" method="post" action="{% url 'orders:payment_success' order.id %}">
+            <form id="payForm" method="post" {% if booking %}action="{% url 'booking_payment_confirm' booking.id %}"{% else %}action="{% url 'orders:payment_success' order.id %}"{% endif %}>
                 {% csrf_token %}
                 <input type="hidden" name="payment_method" value="online">
                 <div class="method-body">
 
                     <div class="method-pane" id="pane-qr">
                         <div class="qr-wrap">
-                            <img class="qr-image" id="qrImage" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=upi%3A%2F%2Fpay%3Fpa%3Dmyrestaurant%40upi%26pn%3DMyRestaurant%26am%3D{{ order.total_amount }}%26cu%3DINR" alt="Scan to pay QR code">
-                            <div class="qr-amount">₹{{ order.total_amount|inr }}</div>
+                            <img class="qr-image" id="qrImage" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=upi%3A%2F%2Fpay%3Fpa%3Dmyrestaurant%40upi%26pn%3DMyRestaurant%26am%3D{{ checkout_amount }}%26cu%3DINR" alt="Scan to pay QR code">
+                            <div class="qr-amount">₹{{ checkout_amount|inr }}</div>
                             <div class="qr-steps">
                                 <div class="qr-step"><span class="qs-num">1</span>Open any UPI app (GPay, PhonePe, Paytm)</div>
                                 <div class="qr-step"><span class="qs-num">2</span>Scan this QR code</div>
@@ -267,9 +281,9 @@
                 <div class="pay-footer">
                     <button type="submit" class="pay-btn" id="payBtn">
                         <span class="spinner"></span>
-                        <span id="payBtnLabel">Pay ₹{{ order.total_amount|inr }}</span>
+                        <span id="payBtnLabel">{% if booking %}I've completed the payment{% else %}Pay ₹{{ checkout_amount|inr }}{% endif %}</span>
                     </button>
-                    <div class="powered-row">This is a mock checkout for demo purposes — no real payment is processed</div>
+                    {% if payment_mode == 'mock' %}<div class="powered-row">This is a mock checkout for demo purposes — no real payment is processed</div>{% endif %}
                 </div>
             </form>
         </div>
@@ -286,15 +300,16 @@
         </div>
         <h3 id="successTitle">Payment Successful</h3>
         <div class="success-amt" id="successAmt">₹0.00</div>
-        <p class="success-order">Order #{{ order.id }} is sent to the restaurant for approval 👨‍🍳</p>
-        <p id="successSub">Redirecting to your order...</p>
+        <p class="success-order">{% if booking %}Booking #{{ booking.id }} is waiting for admin approval{% else %}Order #{{ order.id }} is sent to the restaurant for approval 👨‍🍳{% endif %}</p>
+        <p id="successSub">Redirecting to your booking...</p>
         <div class="success-bar"><i></i></div>
     </div>
 </div>
 
 <script>
-    const payAmount = "{{ order.total_amount }}";          // plain number, for the count-up animation
-    const payAmountText = "{{ order.total_amount|inr }}";  // formatted for the button label
+    const payAmount = "{{ checkout_amount }}";          // plain number, for the count-up animation
+    const payAmountText = "{{ checkout_amount|inr }}";  // formatted for the button label
+    const isBookingPayment = {% if booking %}true{% else %}false{% endif %};
     const payBtnEl = document.getElementById('payBtn');
     const payBtnLabel = document.getElementById('payBtnLabel');
     let paying = false;   // true once the customer pressed Pay (stops the payment time countdown)
@@ -308,15 +323,16 @@
             document.getElementById('pane-' + tab.dataset.pane).classList.add('active');
 
             if (payBtnEl.disabled || paying) return;
-            payBtnLabel.textContent = tab.dataset.pane === 'qr'
+            payBtnLabel.textContent = isBookingPayment
+                ? "I've completed the payment"
+                : tab.dataset.pane === 'qr'
                 ? "I've completed the payment"
                 : 'Pay ₹' + payAmountText;
         });
     });
 
     // ---- real payment countdown ----
-    // The server sends how many seconds are left. When it reaches 0 the page reloads and
-    // the server cancels the unpaid order and sends the customer back to the cart.
+    // The server sends how many seconds are left. When it reaches 0, the server enforces expiry.
     let secondsLeft = {{ seconds_left|default:0 }};
     const holdTimerEl = document.getElementById('holdTimer');
     const holdNoteEl = document.getElementById('holdNote');
@@ -441,7 +457,9 @@
 
         setTimeout(() => {
             document.getElementById('successTitle').textContent = 'Payment Successful';
-            document.getElementById('successSub').textContent = 'Redirecting to your order...';
+            document.getElementById('successSub').textContent = isBookingPayment
+                ? 'Redirecting to your booking status...'
+                : 'Redirecting to your order...';
 
             const ov = document.getElementById('successOverlay');
             ov.style.setProperty('--dur', (REDIRECT_MS / 1000 - 0.3) + 's');
@@ -452,7 +470,7 @@
             playChime();
 
             setTimeout(() => {
-                payForm.submit(); // submits to the Django payment_success view
+                payForm.submit();
             }, REDIRECT_MS);
         }, PROCESS_MS);
     });

@@ -233,6 +233,8 @@
 @keyframes pulseRow { 0% { transform: scale(1); } 40% { transform: scale(1.03); color: #b9740a; } 100% { transform: scale(1); } }
 
 .submit-area { padding: 22px 26px 26px; }
+.price-summary { margin: 0 0 16px; padding: 14px 16px; background: #fffaf0; border: 1px solid #f4dfb8; border-radius: 12px; }
+.price-summary .preview-row:last-child span:last-child { color: #b9740a; }
 
 .submit-btn {
     width: 100%;
@@ -427,17 +429,26 @@
                     <div class="preview-row" id="rowPhone"><span>Phone</span><span id="sumPhone">—</span></div>
                     <div class="preview-row" id="rowDateTime"><span>Date &amp; time</span><span id="sumDateTime">—</span></div>
                     <div class="preview-row" id="rowGuests"><span>Guests</span><span id="sumGuests">1 people</span></div>
+                    <div class="preview-row"><span>Total estimate</span><span id="sumTotal">₹{{ estimate_total|inr }}</span></div>
+                    <div class="preview-row"><span>Advance payable now</span><span id="sumAdvance">₹{{ advance|inr }}</span></div>
+                    <div class="preview-row"><span>Balance at restaurant</span><span id="sumBalance">₹{{ estimate_balance|inr }}</span></div>
                     <div class="preview-row" id="rowZone"><span>Seating</span><span id="sumZone">Indoor</span></div>
                     <div class="preview-row" id="rowOccasion"><span>Occasion</span><span id="sumOccasion">—</span></div>
                 </div>
 
                 <div class="submit-area">
-                    {# CHANGED: the booking is a request, the admin confirms it #}
+                    <div class="price-summary">
+                        <div class="preview-title">💳 Booking price</div>
+                        <div class="preview-row"><span>Total estimate</span><span id="priceTotal">₹{{ estimate_total|inr }}</span></div>
+                        <div class="preview-row"><span>Advance ({{ advance_percent }}%) payable now</span><span id="priceAdvance">₹{{ advance|inr }}</span></div>
+                        <div class="preview-row"><span>Balance payable at restaurant</span><span id="priceBalance">₹{{ estimate_balance|inr }}</span></div>
+                        <p class="booking-note">If the restaurant rejects your request, you get a 100% refund.</p>
+                    </div>
                     <button type="submit" form="bookingForm" class="submit-btn" id="submitBtn">
                         <span class="spinner"></span>
-                        <span id="submitLabel">Send Booking Request</span>
+                        <span id="submitLabel">Pay ₹{{ advance|inr }} &amp; Request Booking</span>
                     </button>
-                    <p class="booking-note">No payment required now. We will confirm your table by email.</p>
+                    <p class="booking-note">Your booking is submitted for review after advance payment.</p>
                 </div>
             </div>
 
@@ -448,6 +459,14 @@
 <script>
     const MAX_GUESTS = 30;        // same as MAX_GUESTS in booking/forms.py
     const SEATS_PER_TABLE = 6;    // same as SEATS_PER_TABLE in booking/forms.py
+    const PER_HEAD_PRICE = {{ per_head_price }};
+    const ADVANCE_PERCENT = {{ advance_percent }};
+
+    function formatINR(amount) {
+        return '₹' + Number(amount).toLocaleString('en-IN', {
+            minimumFractionDigits: 2, maximumFractionDigits: 2
+        });
+    }
 
     const guestsInput = document.getElementById('guestsInput');
     document.getElementById('increaseGuests').addEventListener('click', () => {
@@ -591,6 +610,17 @@
         document.getElementById('sumPhone').textContent = phone || '—';
         document.getElementById('sumDateTime').textContent = formatDateTimeLong(date, time);
         document.getElementById('sumGuests').textContent = g + ' people';
+        const total = g * PER_HEAD_PRICE;
+        const advance = Math.round(total * ADVANCE_PERCENT) / 100;
+        const balance = total - advance;
+        document.getElementById('sumTotal').textContent = formatINR(total);
+        document.getElementById('sumAdvance').textContent = formatINR(advance);
+        document.getElementById('sumBalance').textContent = formatINR(balance);
+        document.getElementById('priceTotal').textContent = formatINR(total);
+        document.getElementById('priceAdvance').textContent = formatINR(advance);
+        document.getElementById('priceBalance').textContent = formatINR(balance);
+        document.getElementById('submitLabel').textContent =
+            'Pay ' + formatINR(advance) + ' & Request Booking';
         document.getElementById('sumZone').textContent = zoneLabels[zoneInput.value] || 'Indoor';
         document.getElementById('sumOccasion').textContent = occSelect.value === 'none' ? '—' : occSelect.options[occSelect.selectedIndex].text;
 

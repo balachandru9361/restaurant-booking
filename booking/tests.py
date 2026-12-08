@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -31,16 +33,21 @@ class TableHoldTests(TestCase):
     (unless force=1)."""
 
     def setUp(self):
-        self.t4 = Table.objects.create(number=1, capacity=4)
-        self.t6 = Table.objects.create(number=2, capacity=6)
+        self.t4 = Table.objects.create(number=1, capacity=4, table_type=Table.BOOKING)
+        self.t6 = Table.objects.create(number=2, capacity=6, table_type=Table.BOOKING)
         self.alice = User.objects.create_user('alice', password='x')
         self.bob = User.objects.create_user('bob', password='x')
 
-    def book(self, user, when, guests=3, table=None, status='approved', extra=()):
+    def book(self, user, when, guests=3, table=None, status='confirmed', extra=()):
+        payment_status = 'paid' if status in ('pending_approval', 'confirmed') else 'unpaid'
         booking = TableBooking.objects.create(
             user=user, name=user.username, phone='9876543210', guests=guests,
             booking_date=when.date(), booking_time=when.time(), table=table,
-            status=status,
+            status=status, amount_total=Decimal(guests * 500),
+            amount_advance=Decimal(guests * 250),
+            amount_paid=Decimal(guests * 250) if payment_status == 'paid' else Decimal('0'),
+            payment_status=payment_status,
+            paid_at=timezone.now() if payment_status == 'paid' else None,
         )
         if extra:
             booking.extra_tables.set(extra)
@@ -64,10 +71,86 @@ class TableHoldTests(TestCase):
         self.assertEqual(resp.status_code, 302)
         booking = TableBooking.objects.get()
         self.assertIsNone(booking.table)                  # the admin chooses the table
-        self.assertEqual(booking.status, 'pending')
+        self.assertEqual(booking.status, 'pending_payment')
+        self.assertEqual(booking.amount_total, Decimal('1500.00'))
+        self.assertEqual(booking.amount_advance, Decimal('750.00'))
+        self.assertEqual(booking.payment_ref, f'MOCK-{booking.pk}')
+        self.assertRedirects(resp, reverse('booking_payment', args=[booking.pk]), fetch_redirect_response=False)
         # a pending request holds nothing
         with patch('django.utils.timezone.now', return_value=at(19, 30)):
             self.assertEqual(table_status_map(), {})
+
+    def test_booking_payment_is_owner_only_and_confirmation_is_idempotent(self):
+        self.client.force_login(self.alice)
+        self.post_booking(2)
+        booking = TableBooking.objects.get()
+
+        self.client.force_login(self.bob)
+        self.assertEqual(
+            self.client.get(reverse('booking_payment', args=[booking.pk])).status_code,
+            404,
+        )
+
+        self.client.force_login(self.alice)
+        confirm_url = reverse('booking_payment_confirm', args=[booking.pk])
+        first = self.client.post(confirm_url)
+        second = self.client.post(confirm_url)
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, 'pending_approval')
+        self.assertEqual(booking.payment_status, 'paid')
+        self.assertEqual(booking.amount_paid, Decimal('500.00'))
+        self.assertIsNotNone(booking.paid_at)
+
+    def test_booking_payment_and_status_reuse_checkout_and_show_paid_state(self):
+        self.client.force_login(self.alice)
+        self.post_booking(2)
+        booking = TableBooking.objects.get()
+
+        checkout = self.client.get(reverse('booking_payment', args=[booking.pk]))
+        self.assertContains(checkout, 'Table Booking - 2 guests')
+        self.assertContains(checkout, '₹1,000.00')
+        self.assertContains(checkout, '₹500.00')
+
+        self.client.post(reverse('booking_payment_confirm', args=[booking.pk]))
+        status = self.client.get(reverse('booking_status', args=[booking.pk]))
+        self.assertContains(status, 'Payment received, waiting for admin approval')
+        self.assertContains(status, '₹500.00')
+
+    def test_expire_bookings_command_expires_unpaid_and_refunds_overdue_once(self):
+        self.client.force_login(self.alice)
+        self.post_booking(1)
+        unpaid = TableBooking.objects.get()
+        TableBooking.objects.filter(pk=unpaid.pk).update(
+            created_at=timezone.now() - timedelta(minutes=16),
+        )
+
+        paid = self.book(self.bob, at(20, 0), status='pending_approval')
+        TableBooking.objects.filter(pk=paid.pk).update(
+            paid_at=timezone.now() - timedelta(hours=4),
+        )
+        call_command('expire_bookings', stdout=None)
+        call_command('expire_bookings', stdout=None)
+
+        unpaid.refresh_from_db()
+        paid.refresh_from_db()
+        self.assertEqual(unpaid.status, 'expired')
+        self.assertEqual(paid.status, 'rejected')
+        self.assertEqual(paid.payment_status, 'refunded')
+        self.assertEqual(paid.reject_reason, 'No response from restaurant')
+        self.assertEqual(paid.refund_ref, f'RF-{paid.pk}')
+
+    def test_past_booking_time_is_rejected_by_form(self):
+        self.client.force_login(self.alice)
+        past_day = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(reverse('book_table'), {
+            'name': 'Alice', 'phone': '9876543210', 'guests': 2,
+            'booking_date': past_day.isoformat(), 'booking_time': '19:00',
+            'occasion': 'none', 'special_request': '',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(TableBooking.objects.count(), 0)
 
     def test_no_table_error_when_slot_is_full(self):
         # both tables are held by approved bookings that the admin has not opened
@@ -145,7 +228,7 @@ class TableHoldTests(TestCase):
             self.assertIn(self.t4.id, table_status_map())      # still held the next morning
 
     def test_pending_and_rejected_bookings_hold_nothing(self):
-        self.book(self.alice, at(19, 0), table=self.t4, status='pending')
+        self.book(self.alice, at(19, 0), table=self.t4, status='pending_approval')
         self.book(self.bob, at(19, 0), table=self.t6, status='rejected')
         with patch('django.utils.timezone.now', return_value=at(19, 30)):
             self.assertEqual(table_status_map(), {})
@@ -209,74 +292,74 @@ class TableHoldTests(TestCase):
 
     # ---- admin approves and chooses the table(s) ----
     def test_manage_bookings_suggests_two_tables_for_eight_guests(self):
-        self.book(self.alice, at(19, 0), guests=8, table=None, status='pending')
+        self.book(self.alice, at(19, 0), guests=8, table=None, status='pending_approval')
         self.admin_client()
         resp = self.client.get(reverse('dashboard:manage_bookings'))
         self.assertContains(resp, 'at least')
 
     def test_manage_bookings_suggests_two_tables_for_seven_guests(self):
-        self.book(self.alice, at(19, 0), guests=7, table=None, status='pending')
+        self.book(self.alice, at(19, 0), guests=7, table=None, status='pending_approval')
         self.admin_client()
         resp = self.client.get(reverse('dashboard:manage_bookings'))
         self.assertContains(resp, 'at least')
 
     def test_admin_approve_assigns_chosen_table(self):
-        booking = self.book(self.alice, at(19, 0), guests=3, table=None, status='pending')
+        booking = self.book(self.alice, at(19, 0), guests=3, table=None, status='pending_approval')
         self.admin_client()
         resp = self.client.post(reverse('dashboard:approve_booking', args=[booking.pk]),
                                 {'tables': [self.t4.id]})
         self.assertEqual(resp.status_code, 302)
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'approved')
+        self.assertEqual(booking.status, 'confirmed')
         self.assertEqual(booking.table, self.t4)
         with patch('django.utils.timezone.now', return_value=at(19, 30)):
             self.assertIn(self.t4.id, table_status_map())
 
     def test_admin_approve_needs_a_table_and_enough_seats(self):
-        booking = self.book(self.alice, at(19, 0), guests=8, table=None, status='pending')
+        booking = self.book(self.alice, at(19, 0), guests=8, table=None, status='pending_approval')
         self.admin_client()
         url = reverse('dashboard:approve_booking', args=[booking.pk])
 
         self.client.post(url, {})                              # no table chosen
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'pending')
+        self.assertEqual(booking.status, 'pending_approval')
 
         self.client.post(url, {'tables': [self.t4.id]})        # 4 seats for 8 guests
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'pending')
+        self.assertEqual(booking.status, 'pending_approval')
 
     def test_admin_approve_seven_guests_needs_enough_seats(self):
-        booking = self.book(self.alice, at(19, 0), guests=7, table=None, status='pending')
+        booking = self.book(self.alice, at(19, 0), guests=7, table=None, status='pending_approval')
         self.admin_client()
         url = reverse('dashboard:approve_booking', args=[booking.pk])
 
         self.client.post(url, {'tables': [self.t6.id]})        # 6 seats for 7 guests -> refused
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'pending')
+        self.assertEqual(booking.status, 'pending_approval')
 
         self.client.post(url, {'tables': [self.t4.id, self.t6.id]})   # 2 tables, 10 seats
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'approved')
+        self.assertEqual(booking.status, 'confirmed')
 
     def test_admin_approve_seven_guests_with_one_seven_seat_table(self):
-        t7 = Table.objects.create(number=3, capacity=7)
-        booking = self.book(self.alice, at(19, 0), guests=7, table=None, status='pending')
+        t7 = Table.objects.create(number=3, capacity=7, table_type=Table.BOOKING)
+        booking = self.book(self.alice, at(19, 0), guests=7, table=None, status='pending_approval')
         self.admin_client()
         self.client.post(reverse('dashboard:approve_booking', args=[booking.pk]),
                          {'tables': [t7.id]})
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'approved')           # 7 seats cover 7 guests
+        self.assertEqual(booking.status, 'confirmed')           # 7 seats cover 7 guests
         self.assertEqual(booking.table, t7)
         self.assertEqual(list(booking.extra_tables.all()), [])
 
     def test_admin_approve_big_party_holds_every_table_and_open_frees_all(self):
-        t6b = Table.objects.create(number=3, capacity=6)
-        booking = self.book(self.alice, at(19, 0), guests=8, table=None, status='pending')
+        t6b = Table.objects.create(number=3, capacity=6, table_type=Table.BOOKING)
+        booking = self.book(self.alice, at(19, 0), guests=8, table=None, status='pending_approval')
         self.admin_client()
         self.client.post(reverse('dashboard:approve_booking', args=[booking.pk]),
                          {'tables': [self.t6.id, t6b.id]})
         booking.refresh_from_db()
-        self.assertEqual(booking.status, 'approved')
+        self.assertEqual(booking.status, 'confirmed')
         self.assertEqual(booking.table, self.t6)               # lowest number is the main table
         self.assertEqual(list(booking.extra_tables.all()), [t6b])
 
@@ -288,32 +371,38 @@ class TableHoldTests(TestCase):
             self.assertEqual(table_status_map(), {})
 
     def test_admin_approve_warns_about_a_held_table_unless_forced(self):
-        self.book(self.alice, at(19, 0), table=self.t6)         # approved, not opened yet
-        later = self.book(self.bob, at(20, 0), guests=3, table=None, status='pending')
+        held_order = self._order(self.alice, 'preparing', timezone.now())
+        Order.objects.filter(pk=held_order.pk).update(
+            payment_status='paid', table=self.t6,
+        )
+        later = self.book(self.bob, at(20, 0), guests=3, table=None, status='pending_approval')
+        TableBooking.objects.filter(pk=later.pk).update(
+            booking_date=timezone.localdate(), booking_time='23:59',
+        )
+        later.refresh_from_db()
         self.admin_client()
         url = reverse('dashboard:approve_booking', args=[later.pk])
-
         self.client.post(url, {'tables': [self.t6.id]})
         later.refresh_from_db()
-        self.assertEqual(later.status, 'pending')              # refused: t6 is still held
+        self.assertEqual(later.status, 'pending_approval')      # refused: t6 is still held
 
         self.client.post(url, {'tables': [self.t6.id], 'force': '1'})
         later.refresh_from_db()
-        self.assertEqual(later.status, 'approved')
+        self.assertEqual(later.status, 'confirmed')
 
     def test_admin_approve_warns_when_table_is_reserved_for_a_later_booking(self):
         self.book(self.alice, at(16, 50), table=self.t6)        # approved, starts LATER
-        earlier = self.book(self.bob, at(16, 0), guests=3, table=None, status='pending')
+        earlier = self.book(self.bob, at(16, 0), guests=3, table=None, status='pending_approval')
         self.admin_client()
         url = reverse('dashboard:approve_booking', args=[earlier.pk])
 
         self.client.post(url, {'tables': [self.t6.id]})
         earlier.refresh_from_db()
-        self.assertEqual(earlier.status, 'pending')            # refused: t6 is reserved at 4:50 PM
+        self.assertEqual(earlier.status, 'pending_approval')    # refused: t6 is reserved at 4:50 PM
 
         self.client.post(url, {'tables': [self.t4.id]})        # a free table is fine
         earlier.refresh_from_db()
-        self.assertEqual(earlier.status, 'approved')
+        self.assertEqual(earlier.status, 'confirmed')
 
     def test_suggestion_uses_one_big_table_for_seven_guests(self):
         from dashboard.views import _suggest_table_ids
@@ -335,18 +424,20 @@ class TableHoldTests(TestCase):
         same = self.book(self.bob, at(21, 0), guests=9, table=self.t6, extra=[t6b])
         self.assertEqual(same.seats_summary, '6 seats per table')
 
-        none = self.book(self.bob, at(22, 0), table=None, status='pending')
+        none = self.book(self.bob, at(22, 0), table=None, status='pending_approval')
         self.assertEqual(none.table_numbers, '')
         self.assertFalse(none.has_tables)
 
     def test_admin_reject_booking(self):
-        booking = self.book(self.alice, at(19, 0), table=None, status='pending')
+        booking = self.book(self.alice, at(19, 0), table=None, status='pending_approval')
         self.admin_client()
         resp = self.client.post(reverse('dashboard:reject_booking', args=[booking.pk]),
                                 {'reason': 'Fully booked'})
         self.assertEqual(resp.status_code, 302)
         booking.refresh_from_db()
         self.assertEqual(booking.status, 'rejected')
+        self.assertEqual(booking.payment_status, 'refunded')
+        self.assertEqual(booking.refund_ref, f'RF-{booking.pk}')
 
     # ---- dine-in orders keep the table closed until the order is finished ----
     def _order(self, user, status, created):
@@ -392,15 +483,21 @@ class BugFixRegressionTests(TestCase):
     """Cancel page, privacy, seat check, decided_at, served-order hold."""
 
     def setUp(self):
-        self.t1 = Table.objects.create(number=1, capacity=4)
+        self.t1 = Table.objects.create(number=1, capacity=4, table_type=Table.BOOKING)
         self.alice = User.objects.create_user('alice', password='x', email='a@x.com')
         self.admin = User.objects.create_superuser('admin', password='x')
         self.day = timezone.localdate() + timedelta(days=3)
 
-    def _booking(self, status='pending', table=None, guests=2):
+    def _booking(self, status='pending_approval', table=None, guests=2):
+        payment_status = 'paid' if status in ('pending_approval', 'confirmed') else 'unpaid'
         return TableBooking.objects.create(
             user=self.alice, name='Alice', phone='9876543210', guests=guests,
-            booking_date=self.day, booking_time='19:00', table=table, status=status)
+            booking_date=self.day, booking_time='19:00', table=table, status=status,
+            amount_total=Decimal(guests * 500), amount_advance=Decimal(guests * 250),
+            amount_paid=Decimal(guests * 250) if payment_status == 'paid' else Decimal('0'),
+            payment_status=payment_status,
+            paid_at=timezone.now() if payment_status == 'paid' else None,
+        )
 
     def _post(self, guests):
         return self.client.post(reverse('book_table'), {
@@ -414,7 +511,7 @@ class BugFixRegressionTests(TestCase):
         self.assertEqual(self.client.get(reverse('cancel_booking', args=[b.id])).status_code, 200)
 
     def test_bookings_for_date_hides_names(self):
-        self._booking(status='approved', table=self.t1)
+        self._booking(status='confirmed', table=self.t1)
         self.client.force_login(self.alice)
         data = self.client.get(reverse('bookings_for_date'), {'date': self.day.isoformat()}).json()
         self.assertEqual(len(data['bookings']), 1)

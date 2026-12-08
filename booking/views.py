@@ -1,21 +1,26 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.db import transaction
 from django.utils import timezone
 from django.http import JsonResponse
 from django.core.mail import send_mail
 from django.conf import settings
+from django.views.decorators.http import require_POST
 from .forms import TableBookingForm, SEATS_PER_TABLE, MAX_GUESTS, tables_needed
 from .models import TableBooking, Table
 from .availability import busy_table_ids_for_slot, free_tables_for_slot
+from payments.gateway import create_payment, refund as refund_booking_payment, verify_payment
 
 logger = logging.getLogger(__name__)
 
 # Bookings in these states no longer hold a table.
-INACTIVE_STATUSES = ('rejected', 'cancelled')
+INACTIVE_STATUSES = ('rejected', 'expired', 'cancelled')
+PAYMENT_HOLD_MINUTES = 15
 
 
 def _parse_slot(date_str, time_str):
@@ -51,8 +56,35 @@ def _enough_free_seats(free_tables, guests):
     return sum(t.capacity for t in free_tables) >= guests
 
 
+def _price_for_guests(guests):
+    total = Decimal(guests * settings.PER_HEAD_PRICE).quantize(
+        Decimal('0.01'), rounding=ROUND_HALF_UP,
+    )
+    advance = (total * Decimal(settings.ADVANCE_PERCENT) / Decimal('100')).quantize(
+        Decimal('0.01'), rounding=ROUND_HALF_UP,
+    )
+    return total, advance
+
+
+def _booking_form_context(form):
+    try:
+        guests = int(form['guests'].value() or 1)
+    except (TypeError, ValueError):
+        guests = 1
+    guests = min(max(guests, 1), MAX_GUESTS)
+    estimate_total, estimate_advance = _price_for_guests(guests)
+    return {
+        'form': form,
+        'per_head_price': settings.PER_HEAD_PRICE,
+        'advance_percent': settings.ADVANCE_PERCENT,
+        'advance': estimate_advance,
+        'estimate_total': estimate_total,
+        'estimate_balance': estimate_total - estimate_advance,
+    }
+
+
 @login_required
-def book_table(request):
+def booking_create(request):
     if request.method == 'POST':
         form = TableBookingForm(request.POST)
         if form.is_valid():
@@ -61,11 +93,11 @@ def book_table(request):
             # Safety check (the form already limits this)
             if booking.guests > MAX_GUESTS:
                 messages.error(request, f'Max {MAX_GUESTS} guests allowed per booking.')
-                return render(request, 'booking/booking_form.html', {'form': form})
+                return render(request, 'booking/booking_form.html', _booking_form_context(form))
 
             if booking.guests < 1:
                 messages.error(request, 'At least 1 guest is required.')
-                return render(request, 'booking/booking_form.html', {'form': form})
+                return render(request, 'booking/booking_form.html', _booking_form_context(form))
 
             # Past date / past time is not allowed
             requested_slot = timezone.make_aware(
@@ -77,7 +109,7 @@ def book_table(request):
                     'You cannot book a table for a past date or time. '
                     'Please choose a future date and time.'
                 )
-                return render(request, 'booking/booking_form.html', {'form': form})
+                return render(request, 'booking/booking_form.html', _booking_form_context(form))
 
             # The customer does not pick a table. We only check that enough
             # seats are free for this slot; the admin chooses the table(s)
@@ -90,13 +122,16 @@ def book_table(request):
                     msg = ('Sorry, no table is free for this time slot. '
                            'Please choose another time or reduce guests.')
                 messages.error(request, msg)
-                return render(request, 'booking/booking_form.html', {'form': form})
+                return render(request, 'booking/booking_form.html', _booking_form_context(form))
 
             booking.user = request.user
-            # No table yet: it stays empty until the admin approves and picks tables.
             booking.table = None
-            booking.status = 'pending'
-            booking.save()
+            booking.amount_total, booking.amount_advance = _price_for_guests(booking.guests)
+            booking.status = 'pending_payment'
+            with transaction.atomic():
+                booking.save()
+                booking.payment_ref = create_payment(booking)
+                booking.save(update_fields=['payment_ref'])
 
             # --- Tell the customer the request was received (never fail the booking if mail is down) ---
             if request.user.email:
@@ -105,12 +140,12 @@ def book_table(request):
                         subject=f'Table Booking Request Received - {booking.booking_date}',
                         message=(
                             f"Hi {booking.name},\n\n"
-                            f"We received your table booking request. It is waiting for admin approval.\n"
-                            f"Your table will be confirmed by the admin. "
-                            f"You will get another email as soon as it is approved.\n\n"
+                            f"We received your table booking request. Complete the advance payment "
+                            f"within {PAYMENT_HOLD_MINUTES} minutes to submit it for approval.\n\n"
                             f"Date: {booking.booking_date}\n"
                             f"Time: {booking.booking_time.strftime('%I:%M %p')}\n"
                             f"Guests: {booking.guests}\n"
+                            f"Advance payable: ₹{booking.amount_advance}\n"
                             f"Occasion: {booking.get_occasion_display()}\n\n"
                             f"Chandru Restaurant"
                         ),
@@ -121,13 +156,94 @@ def book_table(request):
                 except Exception:
                     logger.exception('Could not send booking email for booking %s', booking.id)
 
-            messages.success(request, 'Your booking request is sent. Waiting for admin approval.')
             request.session['last_booking_id'] = booking.id
-            return redirect('booking_success')
+            return redirect('booking_payment', booking_id=booking.id)
     else:
         form = TableBookingForm()
 
-    return render(request, 'booking/booking_form.html', {'form': form})
+    return render(request, 'booking/booking_form.html', _booking_form_context(form))
+
+
+# Kept as a Python alias for integrations importing the old view name.
+book_table = booking_create
+
+
+@login_required
+def booking_payment(request, booking_id):
+    with transaction.atomic():
+        booking = get_object_or_404(
+            TableBooking.objects.select_for_update(), pk=booking_id, user=request.user,
+        )
+        if booking.status == 'pending_payment' and timezone.now() >= (
+            booking.created_at + timedelta(minutes=PAYMENT_HOLD_MINUTES)
+        ):
+            booking.status = 'expired'
+            booking.save(update_fields=['status'])
+            messages.error(request, 'Payment time expired. Please create a new booking request.')
+            return redirect('booking_status', booking_id=booking.pk)
+    if booking.status != 'pending_payment' or booking.payment_status != 'unpaid':
+        return redirect('booking_status', booking_id=booking.pk)
+
+    expires_at = booking.created_at + timedelta(minutes=PAYMENT_HOLD_MINUTES)
+    seconds_left = max(int((expires_at - timezone.now()).total_seconds()), 0)
+    return render(request, 'orders/razorpay_checkout.html', {
+        'booking': booking,
+        'payment_hold_minutes': PAYMENT_HOLD_MINUTES,
+        'seconds_left': seconds_left,
+        'payment_mode': settings.PAYMENT_MODE,
+        'checkout_amount': booking.amount_advance,
+        'advance_percent': settings.ADVANCE_PERCENT,
+    })
+
+
+@login_required
+@require_POST
+def booking_payment_confirm(request, booking_id):
+    with transaction.atomic():
+        booking = get_object_or_404(
+            TableBooking.objects.select_for_update(),
+            pk=booking_id,
+            user=request.user,
+        )
+        if booking.payment_status == 'paid' and booking.status == 'pending_approval':
+            messages.info(request, 'Payment is already received and is awaiting admin approval.')
+            return redirect('booking_status', booking_id=booking.pk)
+        if booking.status != 'pending_payment' or booking.payment_status != 'unpaid':
+            messages.error(request, 'This booking is no longer waiting for payment.')
+            return redirect('booking_status', booking_id=booking.pk)
+        if timezone.now() >= booking.created_at + timedelta(minutes=PAYMENT_HOLD_MINUTES):
+            booking.status = 'expired'
+            booking.save(update_fields=['status'])
+            messages.error(request, 'Payment time expired. Please create a new booking request.')
+            return redirect('booking_status', booking_id=booking.pk)
+        if not verify_payment(request, booking):
+            messages.error(request, 'We could not verify this payment. Please try again.')
+            return redirect('booking_payment', booking_id=booking.pk)
+
+        booking.payment_status = 'paid'
+        booking.amount_paid = booking.amount_advance
+        booking.paid_at = timezone.now()
+        booking.status = 'pending_approval'
+        booking.save(update_fields=[
+            'payment_status', 'amount_paid', 'paid_at', 'status',
+        ])
+
+    messages.success(request, 'Payment received, waiting for admin approval.')
+    return redirect('booking_status', booking_id=booking.pk)
+
+
+@login_required
+def booking_status(request, booking_id):
+    with transaction.atomic():
+        booking = get_object_or_404(
+            TableBooking.objects.select_for_update(), pk=booking_id, user=request.user,
+        )
+        if booking.status == 'pending_payment' and timezone.now() >= (
+            booking.created_at + timedelta(minutes=PAYMENT_HOLD_MINUTES)
+        ):
+            booking.status = 'expired'
+            booking.save(update_fields=['status'])
+    return render(request, 'booking/booking_success.html', {'booking': booking})
 
 
 @login_required
@@ -308,7 +424,9 @@ def bookings_for_date(request):
 def booking_success(request):
     booking_id = request.session.get('last_booking_id')
     booking = TableBooking.objects.filter(id=booking_id, user=request.user).first()
-    return render(request, 'booking/booking_success.html', {'booking': booking})
+    if booking:
+        return redirect('booking_status', booking_id=booking.pk)
+    return render(request, 'booking/booking_success.html', {'booking': None})
 
 
 @login_required
@@ -338,9 +456,29 @@ def cancel_booking(request, booking_id):
         return redirect('booking_history')
 
     if request.method == 'POST':
-        # Keep the record: only change the status.
-        booking.status = 'cancelled'
-        booking.save(update_fields=['status'])
+        with transaction.atomic():
+            booking = get_object_or_404(
+                TableBooking.objects.select_for_update(), pk=booking_id, user=request.user,
+            )
+            if booking.status in INACTIVE_STATUSES or booking.released:
+                messages.error(request, 'This booking can no longer be cancelled.')
+                return redirect('booking_history')
+            fields = ['status']
+            if booking.payment_status == 'paid':
+                try:
+                    result = refund_booking_payment(booking)
+                except NotImplementedError as exc:
+                    messages.error(request, str(exc))
+                    return redirect('booking_history')
+                if result.get('status') != 'refunded':
+                    messages.error(request, 'Could not refund this booking. It was not cancelled.')
+                    return redirect('booking_history')
+                booking.payment_status = 'refunded'
+                booking.refund_ref = result.get('ref', '')
+                booking.refunded_at = timezone.now()
+                fields += ['payment_status', 'refund_ref', 'refunded_at']
+            booking.status = 'cancelled'
+            booking.save(update_fields=fields)
         messages.success(request, 'Your booking has been cancelled.')
         return redirect('booking_history')
 

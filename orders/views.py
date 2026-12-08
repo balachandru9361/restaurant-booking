@@ -1008,6 +1008,8 @@ def initiate_payment(request, order_id):
         'order': order,
         'payment_hold_minutes': PAYMENT_HOLD_MINUTES,
         'seconds_left': seconds_left,
+        'checkout_amount': order.total_amount,
+        'payment_mode': 'mock',  # Food-order checkout remains demo-only.
     })
 
 

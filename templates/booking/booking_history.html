@@ -155,13 +155,14 @@
         transition: transform 0.25s ease, box-shadow 0.25s ease;
     }
     .bh-card:hover { transform: translateY(-5px); box-shadow: 0 16px 34px rgba(0, 0, 0, 0.12); }
-    .bh-card.is-pending  { border-left-color: var(--bh-amber); }
+    .bh-card.is-pending_payment, .bh-card.is-pending_approval { border-left-color: var(--bh-amber); }
     .bh-card.is-rejected { border-left-color: var(--bh-red); }
+    .bh-card.is-expired { border-left-color: var(--bh-grey); background: #f8fafc; }
     .bh-card.is-cancelled { border-left-color: var(--bh-grey); background: #f8fafc; }
     .bh-card.is-cancelled .bh-name { color: var(--bh-muted); text-decoration: line-through; }
     .bh-card.is-past { filter: saturate(0.75); }
 
-    .bh-card.is-pending::before {
+    .bh-card.is-pending_payment::before, .bh-card.is-pending_approval::before {
         content: '';
         position: absolute;
         inset: 0;
@@ -359,7 +360,7 @@
         <div class="bh-tabs" id="bhTabs">
             <button type="button" class="bh-tab active" data-filter="all">All <span class="c" data-count="total">0</span></button>
             <button type="button" class="bh-tab" data-filter="pending">⏳ Waiting <span class="c" data-count="pending">0</span></button>
-            <button type="button" class="bh-tab" data-filter="approved">✅ Confirmed <span class="c" data-count="approved">0</span></button>
+            <button type="button" class="bh-tab" data-filter="confirmed">✅ Confirmed <span class="c" data-count="confirmed">0</span></button>
             <button type="button" class="bh-tab" data-filter="rejected">❌ Rejected <span class="c" data-count="rejected">0</span></button>
             <button type="button" class="bh-tab" data-filter="cancelled">🚫 Cancelled <span class="c" data-count="cancelled">0</span></button>
         </div>
@@ -392,8 +393,12 @@
                                 <div class="bh-name">{{ booking.name }}</div>
                                 <div class="bh-id">Booking #{{ booking.id }}</div>
                             </div>
-                            {% if booking.status == 'pending' %}
-                                <span class="bh-pill pending"><span class="hg">⏳</span> Waiting for approval</span>
+                            {% if booking.status == 'pending_payment' %}
+                                <span class="bh-pill pending"><span class="hg">💰</span> Awaiting payment</span>
+                            {% elif booking.status == 'pending_approval' %}
+                                <span class="bh-pill pending"><span class="hg">⏳</span> Paid · waiting for approval</span>
+                            {% elif booking.status == 'expired' %}
+                                <span class="bh-pill cancelled"><span class="dot"></span> Payment expired</span>
                             {% elif booking.status == 'rejected' %}
                                 <span class="bh-pill rejected"><span class="dot"></span> Rejected</span>
                             {% elif booking.status == 'cancelled' %}
@@ -413,14 +418,17 @@
                                 <span class="bh-chip">🎉 {{ booking.get_occasion_display }}</span>
                             {% endif %}
                             <span class="bh-chip">📞 {{ booking.phone }}</span>
+                            <span class="bh-chip">{% if booking.payment_status == 'paid' %}💳 Paid ₹{{ booking.amount_paid|inr }}{% elif booking.payment_status == 'refunded' %}↩ Refunded ₹{{ booking.amount_paid|inr }}{% else %}{{ booking.get_payment_status_display }}{% endif %}</span>
                         </div>
 
                         {% if booking.special_request %}
                             <div class="bh-note">💬 {{ booking.special_request }}</div>
                         {% endif %}
 
-                        {% if booking.status == 'pending' %}
-                            <div class="bh-wait">⏳ Please wait. The admin will approve or reject this request soon. You will get an email.</div>
+                        {% if booking.status == 'pending_payment' %}
+                        <div class="bh-wait">💳 Complete the advance payment to submit your booking request.</div>
+                        {% elif booking.status == 'pending_approval' %}
+                        <div class="bh-wait">⏳ Payment received. Waiting for admin approval.</div>
                         {% elif booking.status == 'rejected' %}
                             <div class="bh-reason">
                                 ❌ Not accepted{% if booking.reject_reason %}: {{ booking.reject_reason }}{% endif %}
@@ -430,14 +438,14 @@
                         {% endif %}
 
                         <div class="bh-foot">
-                            {% if booking.status == 'approved' %}
+                            {% if booking.status == 'confirmed' %}
                                 <span class="bh-count" data-countdown></span>
                             {% else %}
                                 <span></span>
                             {% endif %}
 
                             {# Only a pending or approved booking that is not yet opened can be cancelled #}
-                            {% if booking.status == 'pending' or booking.status == 'approved' %}
+                            {% if booking.status == 'pending_payment' or booking.status == 'pending_approval' or booking.status == 'confirmed' %}
                                 {% if not booking.released %}
                                     <a href="{% url 'cancel_booking' booking.id %}" class="bh-cancel">✕ Cancel Booking</a>
                                 {% endif %}
@@ -469,8 +477,12 @@
                                 <div class="bh-name">{{ booking.name }}</div>
                                 <div class="bh-id">Booking #{{ booking.id }}</div>
                             </div>
-                            {% if booking.status == 'pending' %}
+                            {% if booking.status == 'pending_payment' %}
                                 <span class="bh-pill pending"><span class="dot"></span> Not approved in time</span>
+                            {% elif booking.status == 'pending_approval' %}
+                                <span class="bh-pill pending"><span class="dot"></span> Waiting for admin</span>
+                            {% elif booking.status == 'expired' %}
+                                <span class="bh-pill cancelled"><span class="dot"></span> Payment expired</span>
                             {% elif booking.status == 'rejected' %}
                                 <span class="bh-pill rejected"><span class="dot"></span> Rejected</span>
                             {% elif booking.status == 'cancelled' %}
@@ -483,7 +495,7 @@
                         <div class="bh-chips">
                             <span class="bh-chip">🕐 {{ booking.booking_time|time:"h:i A" }}</span>
                             <span class="bh-chip">👥 {{ booking.guests }} guest{{ booking.guests|pluralize }}</span>
-                            {% if booking.table and booking.status == 'approved' %}
+                            {% if booking.table and booking.status == 'confirmed' %}
                                 <span class="bh-chip">🪑 Table {{ booking.table.number }}</span>
                             {% endif %}
                             {% if booking.occasion and booking.occasion != 'none' %}
@@ -509,9 +521,10 @@
     var cards = document.querySelectorAll('.bh-card');
 
     // ---- Stats: count cards by status, animate the numbers ----
-    var counts = { total: cards.length, pending: 0, approved: 0, rejected: 0, cancelled: 0 };
+    var counts = { total: cards.length, pending: 0, confirmed: 0, rejected: 0, cancelled: 0 };
     cards.forEach(function (c) {
         var s = c.getAttribute('data-status');
+        if (s === 'pending_payment' || s === 'pending_approval') counts.pending++;
         if (counts.hasOwnProperty(s)) counts[s]++;
     });
 
@@ -534,7 +547,9 @@
     function applyFilter(filter) {
         var visible = 0;
         cards.forEach(function (c) {
-            var show = filter === 'all' || c.getAttribute('data-status') === filter;
+            var status = c.getAttribute('data-status');
+            var show = filter === 'all' || status === filter ||
+                (filter === 'pending' && (status === 'pending_payment' || status === 'pending_approval'));
             c.style.display = show ? '' : 'none';
             if (show) visible++;
         });
