@@ -266,6 +266,91 @@ class CustomerOrderCancellationTests(TestCase):
         self.assertFalse(self.table_session.is_active)
 
 
+class CustomerOrderRatingTests(TestCase):
+    def setUp(self):
+        self.order = Order.objects.create(
+            guest_name='QR Customer',
+            guest_phone='1234567890',
+            source='qr',
+            payment_method='online',
+            payment_status='paid',
+            status='delivered',
+        )
+        session = self.client.session
+        session['guest_order_ids'] = [self.order.pk]
+        session.save()
+
+    def rate(self, client=None, **data):
+        return (client or self.client).post(
+            reverse('orders:rate_order'),
+            {'order_id': self.order.pk, **data},
+        )
+
+    def test_customer_can_rate_and_change_a_served_order_rating(self):
+        first = self.rate(rating='3')
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()['rating'], 3)
+        self.assertEqual(first.json()['label'], 'Good')
+
+        self.order.refresh_from_db()
+        first_rated_at = self.order.rated_at
+        second = self.rate(rating='5')
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()['label'], 'Excellent')
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.rating, 5)
+        self.assertGreaterEqual(self.order.rated_at, first_rated_at)
+        history = self.client.get(reverse('orders:order_history'))
+        self.assertContains(history, 'data-rating="5"')
+        self.assertContains(history, 'Excellent')
+
+    def test_rating_requires_valid_value_served_status_and_session_ownership(self):
+        self.assertEqual(
+            self.client.get(reverse('orders:rate_order')).status_code,
+            405,
+        )
+        self.assertEqual(self.rate(rating='0').status_code, 400)
+        self.assertEqual(self.rate(rating='6').status_code, 400)
+        self.assertEqual(self.rate(rating='abc').status_code, 400)
+
+        self.order.status = 'preparing'
+        self.order.save(update_fields=['status'])
+        self.assertEqual(self.rate(rating='4').status_code, 400)
+
+        self.order.status = 'delivered'
+        self.order.save(update_fields=['status'])
+        other_client = Client()
+        self.assertEqual(self.rate(client=other_client, rating='4').status_code, 404)
+
+        self.order.refresh_from_db()
+        self.assertIsNone(self.order.rating)
+
+    def test_menu_rating_summary_aggregates_all_customers(self):
+        another_order = Order.objects.create(
+            guest_name='Another Customer',
+            guest_phone='0987654321',
+            source='qr',
+            payment_method='online',
+            payment_status='paid',
+            status='delivered',
+            rating=5,
+        )
+        self.order.rating = 3
+        self.order.save(update_fields=['rating'])
+
+        response = self.client.get(reverse('menu_list'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['average_rating'], 4.0)
+        self.assertEqual(response.context['total_ratings'], 2)
+        self.assertEqual(
+            [(row['rating'], row['count']) for row in response.context['rating_breakdown']],
+            [(5, 1), (4, 0), (3, 1), (2, 0), (1, 0)],
+        )
+        self.assertEqual(another_order.rating, 5)
+
+
 class QRGuestSessionTests(TransactionTestCase):
     reset_sequences = True
 

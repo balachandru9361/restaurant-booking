@@ -1,11 +1,12 @@
 # menu/views.py
 from django.core.paginator import Paginator
-from django.db.models import Avg, Prefetch, Q
+from django.db.models import Avg, Count, Prefetch, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 
 from booking.models import Table
+from orders.models import Order
 from store.models import sold_out_food_ids
 
 from .models import Category, FoodItem
@@ -49,8 +50,28 @@ def menu_list(request):
         for item in category.filtered_items:
             item.sold_out = item.id in sold_out_ids
 
+    ratings = Order.objects.filter(rating__isnull=False)
+    rating_summary = ratings.aggregate(average=Avg('rating'), total=Count('id'))
+    counts = {
+        row['rating']: row['count']
+        for row in ratings.values('rating').annotate(count=Count('id'))
+    }
+    total_ratings = rating_summary['total']
+    rating_breakdown = [
+        {
+            'rating': rating,
+            'count': counts.get(rating, 0),
+            'percentage': round(counts.get(rating, 0) * 100 / total_ratings)
+            if total_ratings else 0,
+        }
+        for rating in range(5, 0, -1)
+    ]
+
     context = {
         'categories': categories,
+        'average_rating': round(rating_summary['average'], 1) if total_ratings else 0,
+        'total_ratings': total_ratings,
+        'rating_breakdown': rating_breakdown,
     }
     return render(request, 'menu/menu_list.html', context)
 

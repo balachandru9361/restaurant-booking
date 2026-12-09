@@ -332,6 +332,55 @@
         margin: 0;
     }
 
+    .rating-summary {
+        max-width: 760px;
+        margin: 18px auto 0;
+        padding: 18px 22px;
+        border: 1px solid #e8e1d2;
+        border-radius: 18px;
+        background: #fff;
+        color: #0b1426;
+        box-shadow: 0 8px 22px rgba(11, 20, 38, 0.07);
+    }
+
+    .rating-summary-heading {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+    }
+
+    .rating-summary-average {
+        color: #d9a441;
+        font-size: 1.15rem;
+        font-weight: 800;
+    }
+
+    .rating-summary-row {
+        display: grid;
+        grid-template-columns: 52px minmax(60px, 1fr) 32px;
+        align-items: center;
+        gap: 10px;
+        margin-top: 5px;
+        color: #5b6475;
+        font-size: 0.82rem;
+    }
+
+    .rating-summary-bar {
+        height: 7px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #eee9df;
+    }
+
+    .rating-summary-bar span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #d9a441, #f3cf7a);
+    }
+
     /* ===== STICKY FILTER BAR (categories + veg / non-veg) ===== */
     .menu-sticky-top {
         position: sticky;
@@ -2830,6 +2879,20 @@
 <div class="menu-title">
     <h2>Our Menu</h2>
     <p>Discover our delicious dishes and enjoy your favourite food.</p>
+    <section class="rating-summary" aria-label="Customer ratings">
+        <div class="rating-summary-heading">
+            <strong>Customer rating</strong>
+            <span class="rating-summary-average">{% if total_ratings %}{{ average_rating }} / 5{% else %}No ratings yet{% endif %}</span>
+            <span>({{ total_ratings }} rating{{ total_ratings|pluralize }})</span>
+        </div>
+        {% for row in rating_breakdown %}
+            <div class="rating-summary-row">
+                <span>{{ row.rating }} star{{ row.rating|pluralize }}</span>
+                <div class="rating-summary-bar" aria-hidden="true"><span style="width: {{ row.percentage }}%"></span></div>
+                <span>{{ row.count }}</span>
+            </div>
+        {% endfor %}
+    </section>
 </div>
 
 <!-- ===== STICKY FILTER BAR ===== -->

@@ -1336,8 +1336,9 @@
                                     <div class="srv-stamp">&#10003; SERVED</div>
                                     <div class="srv-title">Served hot. Enjoy your meal!</div>
                                     <div class="srv-sub">Thank you for choosing Chandru Restaurant. We hope to see you again soon.</div>
-                                    <div class="srv-rate" data-id="{{ order.id }}">
-                                        <span class="srv-note">Rate your meal</span>
+                                    <div class="srv-rate" data-id="{{ order.id }}" data-rating="{{ order.rating|default:0 }}">
+                                        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+                                        <span class="srv-note">{% if order.rating %}{{ order.rating_label }}{% else %}Rate your meal{% endif %}</span>
                                         <span class="srv-stars">
                                             <button type="button" data-v="1" aria-label="1 star">&#9733;</button>
                                             <button type="button" data-v="2" aria-label="2 stars">&#9733;</button>
@@ -1831,22 +1832,51 @@
             var id = box.getAttribute('data-id');
             var btns = box.querySelectorAll('button');
             var note = box.querySelector('.srv-note');
+            var csrfToken = box.querySelector('[name="csrfmiddlewaretoken"]').value;
+            var labels = ['', 'Poor', 'Fair', 'Good', 'Very Good', 'Excellent'];
+            var saved = Number(box.getAttribute('data-rating')) || 0;
+
             function paint(v) {
                 btns.forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-v')) <= v); });
-                note.textContent = v ? 'Thanks! You rated ' + v + ' of 5' : 'Rate your meal';
+                note.textContent = v ? labels[v] : 'Rate your meal';
             }
-            var saved = 0;
-            try { saved = Number(localStorage.getItem('tkRate' + id)) || 0; } catch (e) {}
             paint(saved);
+
             btns.forEach(function (b) {
                 b.addEventListener('click', function () {
                     var v = Number(b.getAttribute('data-v'));
+                    var previous = saved;
                     paint(v);
-                    try { localStorage.setItem('tkRate' + id, String(v)); } catch (e) {}
                     b.classList.remove('pop');
                     void b.offsetWidth;
                     b.classList.add('pop');
                     if (v >= 4) { confetti(); }
+
+                    btns.forEach(function (button) { button.disabled = true; });
+                    var formData = new FormData();
+                    formData.append('order_id', id);
+                    formData.append('rating', String(v));
+
+                    fetch('{% url "orders:rate_order" %}', {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrfToken },
+                        body: formData,
+                        credentials: 'same-origin'
+                    }).then(function (response) {
+                        return response.json().then(function (data) {
+                            if (!response.ok || !data.ok) {
+                                throw new Error(data.error || 'Could not save your rating.');
+                            }
+                            saved = Number(data.rating);
+                            box.setAttribute('data-rating', String(saved));
+                            paint(saved);
+                        });
+                    }).catch(function () {
+                        paint(previous);
+                        note.textContent = 'Could not save your rating. Try again.';
+                    }).finally(function () {
+                        btns.forEach(function (button) { button.disabled = false; });
+                    });
                 });
             });
         });
@@ -1958,42 +1988,6 @@
             }
             requestAnimationFrame(frame);
         }
-
-        function starBurst(btn) {
-            var r = btn.getBoundingClientRect();
-            var cx = r.left + r.width / 2;
-            var cy = r.top + r.height / 2;
-            for (var i = 0; i < 9; i++) {
-                var a = (Math.PI * 2 * i) / 9;
-                var d = 26 + Math.random() * 18;
-                var b = document.createElement('i');
-                b.className = 'srv-sb';
-                b.style.left = cx + 'px';
-                b.style.top = cy + 'px';
-                b.style.setProperty('--bx', Math.round(Math.cos(a) * d) + 'px');
-                b.style.setProperty('--by', Math.round(Math.sin(a) * d) + 'px');
-                document.body.appendChild(b);
-                setTimeout(function (el) { if (el.parentNode) { el.parentNode.removeChild(el); } }, 750, b);
-            }
-        }
-
-        var LABELS = ['Rate your meal', "Sorry! We'll do better", 'Okay, we can improve', 'Good, thank you!', 'Loved it! Thank you', 'Outstanding! You made our day'];
-
-        document.querySelectorAll('.srv-rate').forEach(function (box) {
-            var id = box.getAttribute('data-id');
-            var note = box.querySelector('.srv-note');
-            var saved = 0;
-            try { saved = Number(localStorage.getItem('tkRate' + id)) || 0; } catch (e) {}
-            if (saved) { note.textContent = LABELS[saved]; }
-            box.querySelectorAll('button').forEach(function (b) {
-                b.addEventListener('click', function () {
-                    var v = Number(b.getAttribute('data-v'));
-                    note.textContent = LABELS[v];
-                    starBurst(b);
-                    if (v === 5) { fireworks(); }
-                });
-            });
-        });
 
         document.querySelectorAll('.srv-party, .srv-art').forEach(function (el) {
             el.addEventListener('click', fireworks);

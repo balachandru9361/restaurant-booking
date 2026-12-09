@@ -99,6 +99,14 @@ class Order(models.Model):
         ('cancelled', 'Cancelled'),
     ]
 
+    RATING_CHOICES = [
+        (1, 'Poor'),
+        (2, 'Fair'),
+        (3, 'Good'),
+        (4, 'Very Good'),
+        (5, 'Excellent'),
+    ]
+
     PAYMENT_METHOD_CHOICES = [
         ('online', 'Online Payment'),
         ('cash', 'Cash at Restaurant'),
@@ -167,6 +175,10 @@ class Order(models.Model):
     )
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    rating = models.PositiveSmallIntegerField(
+        choices=RATING_CHOICES, null=True, blank=True,
+    )
+    rated_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.CharField(max_length=200, blank=True)
     cancellation_status = models.CharField(
         max_length=20,
@@ -262,6 +274,10 @@ class Order(models.Model):
     @property
     def customer_phone(self):
         return self.guest_phone
+
+    @property
+    def rating_label(self):
+        return dict(self.RATING_CHOICES).get(self.rating, '')
 
     @property
     def is_guest(self):

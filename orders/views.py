@@ -1145,6 +1145,34 @@ def order_history(request):
 
 
 @require_POST
+def rate_order(request):
+    """Save a guest customer's rating for one of their served orders."""
+    try:
+        order_id = int(request.POST.get('order_id', ''))
+        rating = int(request.POST.get('rating', ''))
+    except (TypeError, ValueError):
+        return JsonResponse({'ok': False, 'error': 'Provide an order and a rating from 1 to 5.'}, status=400)
+
+    if order_id < 1 or rating not in dict(Order.RATING_CHOICES):
+        return JsonResponse({'ok': False, 'error': 'Select a rating from 1 to 5.'}, status=400)
+
+    order = _my_orders(request).filter(pk=order_id).first()
+    if order is None:
+        return JsonResponse({'ok': False, 'error': 'Order not found.'}, status=404)
+    if order.status != 'delivered':
+        return JsonResponse({'ok': False, 'error': 'Only served orders can be rated.'}, status=400)
+
+    order.rating = rating
+    order.rated_at = timezone.now()
+    order.save(update_fields=['rating', 'rated_at'])
+    return JsonResponse({
+        'ok': True,
+        'rating': order.rating,
+        'label': order.rating_label,
+    })
+
+
+@require_POST
 def cancel_customer_order(request, order_id):
     """Cancel a QR order directly before preparation, otherwise request approval."""
     choice = (request.POST.get('reason_choice') or '').strip()
