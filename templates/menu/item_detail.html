@@ -223,6 +223,13 @@
         border-left: 5px solid #ff6b6b;
     }
 
+    .review-subtitle {
+        color: #1f2937;
+        font-size: 1rem;
+        font-weight: 700;
+        margin: 26px 0 14px;
+    }
+
     .review {
         background: #fff;
         border-radius: 14px;
@@ -432,8 +439,10 @@
             <h1 class="detail-title">{{ item.name }}</h1>
 
             <div class="detail-rating">
-                {% if review_count %}
-                ★ {{ avg_rating }} <small>({{ review_count }} review{{ review_count|pluralize }})</small>
+                {% if order_rating_count %}
+                <span class="review-stars">★</span> {{ order_avg_rating }} <small>({{ order_rating_count }} rating{{ order_rating_count|pluralize }})</small>
+                {% elif review_count %}
+                <span class="review-stars">★</span> {{ avg_rating }} <small>({{ review_count }} review{{ review_count|pluralize }})</small>
                 {% else %}
                 <small>No reviews yet</small>
                 {% endif %}
@@ -462,6 +471,19 @@
     <!-- Reviews -->
     <h2 class="section-title">Customer Reviews</h2>
 
+    {% for order_rating in order_ratings %}
+    <div class="review">
+        <div class="review-head">
+            <span>{{ order_rating.customer_name|default:"Guest" }}</span>
+            <span class="review-stars">{% for i in "12345" %}{% if forloop.counter <= order_rating.rating %}★{% else %}☆{% endif %}{% endfor %}</span>
+        </div>
+        <div class="review-text">{{ order_rating.rating_label }}</div>
+        <div class="review-date">{% if order_rating.rated_at %}{{ order_rating.rated_at|timesince }} ago{% endif %}</div>
+    </div>
+    {% endfor %}
+
+    {% if review_count %}
+    {% if order_ratings %}<h3 class="review-subtitle">Food-item reviews</h3>{% endif %}
     {% for review in page_obj %}
     <div class="review">
         <div class="review-head">
@@ -471,9 +493,10 @@
         <div class="review-text">{{ review.comment }}</div>
         <div class="review-date">{{ review.created_at|date:"d M Y" }}</div>
     </div>
-    {% empty %}
-    <p class="empty-msg">No reviews yet for this dish.</p>
     {% endfor %}
+    {% elif not order_ratings %}
+    <p class="empty-msg">No reviews yet for this dish.</p>
+    {% endif %}
 
     {% if page_obj.has_other_pages %}
     <div class="pager">

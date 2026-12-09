@@ -326,31 +326,6 @@ class CustomerOrderRatingTests(TestCase):
         self.order.refresh_from_db()
         self.assertIsNone(self.order.rating)
 
-    def test_menu_rating_summary_aggregates_all_customers(self):
-        another_order = Order.objects.create(
-            guest_name='Another Customer',
-            guest_phone='0987654321',
-            source='qr',
-            payment_method='online',
-            payment_status='paid',
-            status='delivered',
-            rating=5,
-        )
-        self.order.rating = 3
-        self.order.save(update_fields=['rating'])
-
-        response = self.client.get(reverse('menu_list'))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['average_rating'], 4.0)
-        self.assertEqual(response.context['total_ratings'], 2)
-        self.assertEqual(
-            [(row['rating'], row['count']) for row in response.context['rating_breakdown']],
-            [(5, 1), (4, 0), (3, 1), (2, 0), (1, 0)],
-        )
-        self.assertEqual(another_order.rating, 5)
-
-
 class QRGuestSessionTests(TransactionTestCase):
     reset_sequences = True
 

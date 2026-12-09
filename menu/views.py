@@ -6,7 +6,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 
 from booking.models import Table
-from orders.models import Order
+from orders.models import Order, OrderItem
 from store.models import sold_out_food_ids
 
 from .models import Category, FoodItem
@@ -50,30 +50,7 @@ def menu_list(request):
         for item in category.filtered_items:
             item.sold_out = item.id in sold_out_ids
 
-    ratings = Order.objects.filter(rating__isnull=False)
-    rating_summary = ratings.aggregate(average=Avg('rating'), total=Count('id'))
-    counts = {
-        row['rating']: row['count']
-        for row in ratings.values('rating').annotate(count=Count('id'))
-    }
-    total_ratings = rating_summary['total']
-    rating_breakdown = [
-        {
-            'rating': rating,
-            'count': counts.get(rating, 0),
-            'percentage': round(counts.get(rating, 0) * 100 / total_ratings)
-            if total_ratings else 0,
-        }
-        for rating in range(5, 0, -1)
-    ]
-
-    context = {
-        'categories': categories,
-        'average_rating': round(rating_summary['average'], 1) if total_ratings else 0,
-        'total_ratings': total_ratings,
-        'rating_breakdown': rating_breakdown,
-    }
-    return render(request, 'menu/menu_list.html', context)
+    return render(request, 'menu/menu_list.html', {'categories': categories})
 
 
 def item_detail(request, item_id):
@@ -82,12 +59,28 @@ def item_detail(request, item_id):
     item = get_object_or_404(FoodItem.objects.orderable(), id=item_id)
     item.sold_out = item.id in set(sold_out_food_ids())
 
-    reviews = item.reviews.all().order_by('-created_at')
+    reviews = item.reviews.select_related('user').order_by('-created_at')
     avg = reviews.aggregate(Avg('rating'))['rating__avg']
     review_count = reviews.count()
 
     paginator = Paginator(reviews, 5)
     page_obj = paginator.get_page(request.GET.get('page'))
+
+    order_ids = OrderItem.objects.filter(food_item=item).values('order_id')
+    order_ratings = (
+        Order.objects.filter(
+            pk__in=order_ids,
+            status='delivered',
+            rating__isnull=False,
+        )
+        .select_related('user')
+        .order_by('-rated_at', '-pk')
+    )
+    order_rating_summary = order_ratings.aggregate(
+        average=Avg('rating'),
+        count=Count('pk'),
+    )
+    order_ratings = list(order_ratings[:10])
 
     related_items = (
         FoodItem.objects.orderable()
@@ -101,6 +94,12 @@ def item_detail(request, item_id):
         'page_obj': page_obj,
         'review_count': review_count,
         'avg_rating': round(avg, 1) if avg else 0,
+        'order_ratings': order_ratings,
+        'order_rating_count': order_rating_summary['count'],
+        'order_avg_rating': (
+            round(order_rating_summary['average'], 1)
+            if order_rating_summary['average'] is not None else 0
+        ),
         'related_items': related_items,
     }
     return render(request, 'menu/item_detail.html', context)
