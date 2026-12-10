@@ -108,7 +108,7 @@
   <div class="stat-card card-users"><div class="stat-icon">👥</div><div class="stat-info"><div class="value">{{ total_users }}</div><div class="label">Registered Users</div></div></div>
   <div class="stat-card card-orders"><div class="stat-icon">🧾</div><div class="stat-info"><div class="value">{{ total_orders }}</div><div class="label">Total Orders</div></div></div>
   <!-- <div class="stat-card card-lowstock {% if not low_stock_count %}ok{% endif %}"><div class="stat-icon">⚠️</div><div class="stat-info"><div class="value">{{ low_stock_count|default:0 }}</div><div class="label">Low Stock Items</div></div></div> -->
-  <div class="stat-card card-sales"><div class="stat-icon">💰</div><div class="stat-info"><div class="value">₹{{ total_sales|inr }}</div><div class="label">Total Sales</div></div></div>
+  <div class="stat-card card-sales"><div class="stat-icon">💰</div><div class="stat-info"><div class="value">₹{{ total_sales|inr }}</div><div class="label">Total Sales</div><div class="label">Cash pending: ₹{{ pending_cash|inr }}</div></div></div>
 </div>
 
 <!-- CHANGED: Service Updates now in the middle, narrower and centered -->

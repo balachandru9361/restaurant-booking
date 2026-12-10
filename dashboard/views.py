@@ -45,14 +45,18 @@ from orders.services import process_order_refund, release_cancelled_order_seats
 
 logger = logging.getLogger(__name__)
 
-# Orders that have been paid for (used for sales totals). Sales must not drop
-# to zero once the kitchen/server move an order past "confirmed".
+# Order statuses included in active sales-report order counts.
 PAID_STATUSES = ['confirmed', 'preparing', 'ready', 'delivered']
 
 # NEW (payment first): every staff screen reads orders through Order.objects.visible_to_staff()
 # so an online order that is still unpaid (or whose 15 minute payment time ran out) never shows
 # up for the admin, server or kitchen. Always call visible_to_staff() FIRST, then .filter(...).
 # Actions on ONE order by id (approve, reject, mark cash...) still use the plain Order lookup.
+
+
+def _revenue_orders(queryset):
+    """Return visible orders whose payment was received and that were not cancelled."""
+    return queryset.filter(payment_status='paid').exclude(status='cancelled')
 
 
 # ---- Pagination helpers ----
@@ -83,11 +87,11 @@ def _sales_chart_data(start):
     Daily = last 30 days, Monthly = last 12 months (always, so the trend is visible).
     Top / least foods follow the selected range (today / week / month / year / all)."""
     today = timezone.localdate()
-    paid = Order.objects.visible_to_staff().filter(status__in=PAID_STATUSES)   # CHANGED
+    revenue_orders = _revenue_orders(Order.objects.visible_to_staff())
 
     # ---- Daily sales: last 30 days (days with no orders show 0) ----
     d_start = today - timedelta(days=29)
-    rows = (paid.filter(created_at__date__gte=d_start)
+    rows = (revenue_orders.filter(created_at__date__gte=d_start)
             .annotate(d=TruncDate('created_at'))
             .values('d')
             .annotate(total=Sum('total_amount'), n=Count('id')))
@@ -109,7 +113,7 @@ def _sales_chart_data(start):
         m = (m - timedelta(days=1)).replace(day=1)
     months.reverse()
 
-    rows = (paid.filter(created_at__date__gte=months[0])
+    rows = (revenue_orders.filter(created_at__date__gte=months[0])
             .annotate(m=TruncMonth('created_at'))
             .values('m')
             .annotate(total=Sum('total_amount'), n=Count('id')))
@@ -125,7 +129,7 @@ def _sales_chart_data(start):
         monthly['orders'].append(r['n'] if r else 0)
 
     # ---- Best / least selling foods (selected range) ----
-    items = OrderItem.objects.filter(order__status__in=PAID_STATUSES)
+    items = OrderItem.objects.filter(order__in=revenue_orders)
     if start:
         items = items.filter(order__created_at__date__gte=start)
     ranked = items.values('food_item__name').annotate(qty=Sum('quantity'))
@@ -183,13 +187,24 @@ def admin_dashboard(request):
     for o in recent_orders:
         o.display_user = (o.customer_name or '').strip() or 'Guest'
 
+    staff_orders = Order.objects.visible_to_staff()
+    active_orders = staff_orders.filter(status__in=PAID_STATUSES)
+    total_sales = _revenue_orders(staff_orders).aggregate(
+        Sum('total_amount')
+    )['total_amount__sum'] or 0
+    pending_cash = active_orders.filter(
+        payment_method='cash',
+        payment_status='cash_pending',
+    ).aggregate(Sum('total_amount'))['total_amount__sum'] or 0
+
     context = {
         'total_menu_items': FoodItem.objects.count(),
         'total_tables': Table.objects.count(),
         'total_bookings': TableBooking.objects.count(),
         'total_users': User.objects.count(),
         'total_orders': Order.objects.visible_to_staff().count(),   # CHANGED
-        'total_sales': Order.objects.visible_to_staff().filter(status__in=PAID_STATUSES).aggregate(Sum('total_amount'))['total_amount__sum'] or 0,   # CHANGED
+        'total_sales': total_sales,
+        'pending_cash': pending_cash,
         'recent_orders': recent_orders,   # FIXED: list with display_user on every row
         'recent_bookings': TableBooking.objects.order_by('-created_at')[:5],
         'notifications': Notification.objects.select_related('order')[:10],
@@ -825,10 +840,12 @@ def manage_orders(request):
         agg[key] = Count('id', filter=cond)
     for key, cond in ORDER_PAY_Q.items():
         agg['p_' + key] = Count('id', filter=cond)
-    agg['sales'] = Sum('total_amount', filter=Q(created_at__date=timezone.localdate(), status__in=PAID_STATUSES))
     agg['cash'] = Sum('total_amount', filter=ORDER_PAY_Q['cashpending'] & ~Q(status='cancelled'))
     agg['refund'] = Sum('total_amount', filter=ORDER_PAY_Q['refundpending'])
     st = Order.objects.visible_to_staff().aggregate(**agg)    # CHANGED
+    st['sales'] = _revenue_orders(
+        Order.objects.visible_to_staff().filter(created_at__date=timezone.localdate())
+    ).aggregate(s=Sum('total_amount'))['s']
     for key in ('sales', 'cash', 'refund'):
         st[key] = st[key] or Decimal('0')
 
@@ -1463,9 +1480,11 @@ def sales_reports(request):
     else:
         start = None
 
-    orders = Order.objects.visible_to_staff().filter(status__in=PAID_STATUSES)   # CHANGED
+    active_orders = Order.objects.visible_to_staff().filter(status__in=PAID_STATUSES)
+    orders = active_orders
     if start:
         orders = orders.filter(created_at__date__gte=start)
+    revenue_orders = _revenue_orders(orders)
 
     # CSV export: all orders in the selected range
     if request.GET.get('export') == 'csv':
@@ -1489,13 +1508,16 @@ def sales_reports(request):
         return qs.aggregate(Sum('total_amount'))['total_amount__sum'] or 0
 
     total_orders = orders.count()
-    total_revenue = total(orders)
-    avg_order_value = round(total_revenue / total_orders) if total_orders > 0 else 0
+    total_revenue = total(revenue_orders)
+    revenue_order_count = revenue_orders.count()
+    avg_order_value = total_revenue / revenue_order_count if revenue_order_count else 0
 
-    online_orders = orders.filter(payment_method='online')
-    cash_orders = orders.filter(payment_method='cash')
-    cash_collected_orders = cash_orders.exclude(payment_status='cash_pending')
-    cash_pending_orders = cash_orders.filter(payment_status='cash_pending')
+    online_orders = revenue_orders.filter(payment_method='online')
+    cash_collected_orders = revenue_orders.filter(payment_method='cash')
+    cash_pending_orders = orders.filter(
+        payment_method='cash',
+        payment_status='cash_pending',
+    )
 
     # CHANGED: the order table was [:50]. Now it is paginated (20 per page),
     # so older orders in the selected range can be seen too. Totals above still use ALL orders.
@@ -2954,7 +2976,7 @@ def admin_poll(request):
     the admin pages show. When it changes, the open page refreshes itself."""
     today = timezone.localdate()
 
-    paid_total = (Order.objects.visible_to_staff().filter(status__in=PAID_STATUSES)     # CHANGED
+    paid_total = (_revenue_orders(Order.objects.visible_to_staff())
                   .aggregate(s=Sum('total_amount'))['s'] or 0)
 
     # Orders: today's, still holding a table, or waiting for approval (any date)

@@ -795,3 +795,69 @@ class KitchenToServerToAdminFlowTests(TestCase):
         self.assertEqual(r.json(), {'ok': True, 'status': 'preparing', 'stock_used': False})
         r = self.client.post(url, '{"status": "nope"}', content_type='application/json')
         self.assertEqual(r.status_code, 400)
+
+
+class SalesReportRevenueTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('sales-admin', password='x')
+        self.client.force_login(self.admin)
+
+    def test_cash_pending_is_excluded_until_collected(self):
+        cash_order = Order.objects.create(
+            status='confirmed',
+            payment_method='cash',
+            payment_status='cash_pending',
+            total_amount='5150.00',
+        )
+        Order.objects.create(
+            status='confirmed',
+            payment_method='online',
+            payment_status='paid',
+            total_amount='850.00',
+        )
+
+        report = self.client.get(reverse('dashboard:sales_reports'), {'range': 'all'})
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.context['total_orders'], 2)
+        self.assertEqual(report.context['total_revenue'], Decimal('850.00'))
+        self.assertEqual(report.context['online_revenue'], Decimal('850.00'))
+        self.assertEqual(report.context['cash_revenue'], 0)
+        self.assertEqual(report.context['cash_pending_amount'], Decimal('5150.00'))
+        self.assertEqual(report.context['cash_pending_count'], 1)
+
+        home = self.client.get(reverse('dashboard:admin_home'))
+        self.assertEqual(home.context['total_sales'], Decimal('850.00'))
+        self.assertEqual(home.context['pending_cash'], Decimal('5150.00'))
+
+        cash_order.payment_status = 'paid'
+        cash_order.save(update_fields=['payment_status'])
+        report = self.client.get(reverse('dashboard:sales_reports'), {'range': 'all'})
+        self.assertEqual(report.context['total_revenue'], Decimal('6000.00'))
+        self.assertEqual(report.context['cash_revenue'], Decimal('5150.00'))
+        self.assertEqual(report.context['cash_count'], 1)
+        self.assertEqual(report.context['cash_pending_amount'], 0)
+        self.assertEqual(report.context['cash_pending_count'], 0)
+        self.assertEqual(
+            report.context['total_revenue'],
+            report.context['online_revenue'] + report.context['cash_revenue'],
+        )
+
+        home = self.client.get(reverse('dashboard:admin_home'))
+        self.assertEqual(home.context['total_sales'], Decimal('6000.00'))
+        self.assertEqual(home.context['pending_cash'], 0)
+
+    def test_cancelled_paid_online_order_is_not_revenue(self):
+        Order.objects.create(
+            status='cancelled',
+            payment_method='online',
+            payment_status='paid',
+            total_amount='999.00',
+        )
+
+        report = self.client.get(reverse('dashboard:sales_reports'), {'range': 'all'})
+        self.assertEqual(report.context['total_revenue'], 0)
+        self.assertEqual(report.context['online_revenue'], 0)
+        self.assertEqual(report.context['total_orders'], 0)
+
+        home = self.client.get(reverse('dashboard:admin_home'))
+        self.assertEqual(home.context['total_sales'], 0)
