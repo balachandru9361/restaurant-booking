@@ -946,6 +946,61 @@
         }
     }
 
+    @media (max-width: 600px) {
+        .diet-toggles {
+            width: 100%;
+            gap: 6px;
+        }
+
+        .diet-btn {
+            flex: 1 1 0;
+            width: 0;
+            min-width: 0;
+            height: 34px;
+            box-sizing: border-box;
+            justify-content: center;
+            gap: 4px;
+            padding: 4px 6px;
+            border: 1px solid #d7dce5;
+            font-size: 0.72rem;
+        }
+
+        .diet-btn[data-diet="veg"].on {
+            border-color: #15803d;
+        }
+
+        .diet-btn[data-diet="non"].on {
+            border-color: #b91c1c;
+        }
+
+        .dt-ic {
+            width: 14px;
+            height: 14px;
+            border-width: 1.5px;
+        }
+
+        .dt-ic i {
+            width: 6px;
+            height: 6px;
+        }
+
+        .diet-switch {
+            width: 28px;
+            height: 10px;
+        }
+
+        .diet-switch::after {
+            width: 14px;
+            height: 14px;
+            top: -2px;
+        }
+
+        .diet-btn[data-diet="veg"].on .diet-switch::after,
+        .diet-btn[data-diet="non"].on .diet-switch::after {
+            left: 14px;
+        }
+    }
+
     @media (prefers-reduced-motion: reduce) {
 
         .bulk-select-bar.active,
