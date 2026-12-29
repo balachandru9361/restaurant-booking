@@ -12,7 +12,7 @@
       </div>
       <button type="button" id="navSearchClose" class="ns-close">Close</button>
     </div>
-    <div class="ns-filters">
+    <div class="ns-filters" id="nsFilters">
       <button type="button" id="nsVeg" class="ns-tg" aria-pressed="false" aria-label="Veg only" title="Veg only">
         <span class="ns-ic ns-ic-veg"></span><span class="ns-sw"></span>
       </button>
@@ -41,9 +41,11 @@
 .ns-clear{border:0;background:transparent;font-size:24px;line-height:1;color:#9ca3af;cursor:pointer}
 .ns-close{border:0;background:transparent;color:#ff6b6b;font-weight:700;cursor:pointer;font-size:15px;padding:10px 4px;flex:none}
 .ns-body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 16px 18px;flex:1 1 auto;min-height:0}
-.ns-cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.ns-cats{display:flex;gap:8px;margin-bottom:12px;overflow-x:auto;flex-wrap:nowrap;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.ns-cats::-webkit-scrollbar{display:none}
 .ns-chip{border:1px solid #e5e7eb;background:#fff;color:#1f2937;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;cursor:pointer}
 .ns-chip:hover{border-color:#ff6b6b;color:#ff6b6b}
+.ns-chip.active{background:#d9a441;border-color:#d9a441;color:#0f172a}
 .ns-label{width:100%;font-size:12px;text-transform:uppercase;color:#9ca3af;font-weight:700;margin:2px 0 0}
 .ns-items{display:flex;flex-direction:column;gap:8px}
 .ns-item{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;padding:8px;border-radius:12px;border:1px solid #eef0f3;background:#fff}
@@ -59,6 +61,7 @@
 .ns-msg{color:#6b7280;text-align:center;margin:18px 0 6px;font-size:14px}
 .ns-msg:empty{display:none}
 .ns-filters{display:flex;gap:12px;padding:10px 16px 0;flex:none}
+.ns-filters[hidden]{display:none}
 .ns-tg{display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border-radius:999px;border:2px solid #7a3b2e;background:#fff;cursor:pointer}
 .ns-ic{width:20px;height:20px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .ns-ic-veg{border:2px solid #16a34a}
@@ -94,10 +97,17 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
   var btn = g("navSearchBtn"), panel = g("navSearchPanel"), input = g("navSearchInput");
   var clr = g("navSearchClear"), closeBtn = g("navSearchClose");
   var cats = g("navSearchCats"), items = g("navSearchItems"), msg = g("navSearchMsg");
-  var timer = null, last = null, lastData = null, lastQ = "", mode = "";
+  var timer = null, last = null, lastData = null, lastQ = "";
+  var mode = "", rememberedMode = "", selectedCategory = "";
   var root = document.documentElement;
 
   function openPanel() {
+    input.value = "";
+    clr.hidden = true;
+    selectedCategory = "";
+    mode = "";
+    rememberedMode = "";
+    setModeControls();
     panel.hidden = false;
     panel.classList.add("open");
     root.classList.add("ns-lock");
@@ -110,6 +120,12 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     panel.hidden = true;
     root.classList.remove("ns-lock");       // page scroll always comes back
     document.body.classList.remove("ns-lock");
+    input.value = "";
+    clr.hidden = true;
+    selectedCategory = "";
+    mode = "";
+    rememberedMode = "";
+    setModeControls();
   }
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -122,21 +138,48 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     var allCats = data.categories || [];
     lastData = data;
     lastQ = q;
-    var list = allItems.filter(function (it) {
-      return mode === "" || (mode === "veg") === !!it.is_veg;
+    var selectedCategoryName = "";
+    allCats.forEach(function (c) {
+      if (String(c.id) === selectedCategory) selectedCategoryName = c.name;
+    });
+    var categoryItems = allItems.filter(function (it) {
+      return !selectedCategory || it.category_id === Number(selectedCategory);
+    });
+    var hasVeg = categoryItems.some(function (it) { return !!it.is_veg; });
+    var hasNonVeg = categoryItems.some(function (it) { return !it.is_veg; });
+    var supportsDiet = hasVeg && hasNonVeg;
+    var filters = g("nsFilters");
+    filters.hidden = !supportsDiet;
+    if (!supportsDiet) {
+      mode = "";
+    } else {
+      mode = rememberedMode;
+    }
+    setModeControls();
+    var list = categoryItems.filter(function (it) {
+      var nameMatch = !q || it.name.toLowerCase().indexOf(q.toLowerCase()) !== -1;
+      var dietMatch = mode === "" || (mode === "veg") === !!it.is_veg;
+      return nameMatch && dietMatch;
     });
     cats.innerHTML = "";
     items.innerHTML = "";
     msg.textContent = "";
     if (allCats.length) {
-      cats.appendChild(el("p", "ns-label", q ? "Menu categories" : "Browse menu"));
+      var allChip = el("button", "ns-chip", "All");
+      allChip.type = "button";
+      allChip.classList.toggle("active", !selectedCategory);
+      allChip.addEventListener("click", function () {
+        selectedCategory = "";
+        render(lastData, lastQ);
+      });
+      cats.appendChild(allChip);
       allCats.forEach(function (c) {
         var chip = el("button", "ns-chip", c.name);
         chip.type = "button";
+        chip.classList.toggle("active", String(c.id) === selectedCategory);
         chip.addEventListener("click", function () {
-          input.value = c.name;
-          clr.hidden = false;
-          run(c.name);
+          selectedCategory = String(c.id);
+          render(lastData, lastQ);
         });
         cats.appendChild(chip);
       });
@@ -159,13 +202,7 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
       items.appendChild(a);
     });
     if (!list.length) {
-      if (q || mode) {
-        if (mode || !allCats.length) {
-          msg.textContent = "No " + (mode === "veg" ? "veg " : mode === "non" ? "non-veg " : "") + "dishes found" + (q ? " for \"" + q + "\"" : "") + ".";
-        }
-      } else {
-        msg.textContent = "Type a dish name or pick a category.";
-      }
+      msg.textContent = "No " + (mode === "veg" ? "veg " : mode === "non" ? "non-veg " : "") + "dishes found" + (q ? " for \"" + q + "\"" : "") + ".";
     }
   }
   function run(q) {
@@ -178,12 +215,16 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
 
   function setMode(m) {
     mode = (mode === m) ? "" : m;
+    rememberedMode = mode;
+    setModeControls();
+    if (lastData) { render(lastData, lastQ); }
+  }
+  function setModeControls() {
     var v = g("nsVeg"), n = g("nsNon");
     v.classList.toggle("on", mode === "veg");
     n.classList.toggle("on", mode === "non");
     v.setAttribute("aria-pressed", mode === "veg" ? "true" : "false");
     n.setAttribute("aria-pressed", mode === "non" ? "true" : "false");
-    if (lastData) { render(lastData, lastQ); }
   }
   g("nsVeg").addEventListener("click", function () { setMode("veg"); });
   g("nsNon").addEventListener("click", function () { setMode("non"); });

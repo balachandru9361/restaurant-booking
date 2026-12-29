@@ -115,22 +115,10 @@ def search_suggest(request):
         .select_related("category")
     )
 
-    if not q:
-        # Search box empty -> show all categories and ALL in-stock items.
-        cats = Category.objects.all()[:12]
-        items = base_items
-    else:
-        # Typing -> filter, max 15 results.
-        cats = Category.objects.filter(name__icontains=q)[:6]
-        items = (
-            base_items
-            .filter(
-                Q(name__icontains=q)
-                | Q(category__name__icontains=q)
-                | Q(description__icontains=q)
-            )
-            .distinct()[:15]
-        )
+    cats = Category.objects.all()
+    items = base_items
+    if q:
+        items = items.filter(name__icontains=q).distinct()[:15]
 
     return JsonResponse({
         "categories": [{"id": c.id, "name": c.name} for c in cats],
@@ -139,6 +127,7 @@ def search_suggest(request):
                 "id": i.id,
                 "name": i.name,
                 "category": i.category.name,
+                "category_id": i.category_id,
                 "price": f"{i.price:.2f}",
                 "image": i.image.url if i.image else "",
                 "is_veg": i.is_veg,
