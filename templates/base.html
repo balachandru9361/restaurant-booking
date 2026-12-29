@@ -282,6 +282,17 @@ a.footer-contact-item:hover svg { color: #f5c451; fill: #f5c451; }
   .footer-map-btn { text-align: center; padding: 11px 14px; }
   .minimap { width: 150px; height: 150px; }
 }
+
+@media (max-width: 600px) {
+  .footer-inner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+  .footer-inner > :nth-child(1),
+  .footer-inner > :nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}
 </style>
 
 <style>
