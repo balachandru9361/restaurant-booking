@@ -96,7 +96,7 @@
         top: var(--search-top, 72px);
         z-index: 80;
         padding: 14px 24px 10px;
-        background: #ffffff;
+        background: #f7f4ee;
         overflow: visible;
         isolation: isolate;
     }
@@ -160,11 +160,11 @@
     .diet-btn {
         display: inline-flex;
         align-items: center;
-        gap: 9px;
+        gap: 8px;
         height: 42px;
-        padding: 0 16px 0 10px;
+        padding: 5px 12px 5px 6px;
         border-radius: 999px;
-        border: 2px solid #e3dccb;
+        border: 2px solid #7a3b2e;
         background: #fff;
         color: #1b2233;
         font-size: 0.9rem;
@@ -172,21 +172,23 @@
         cursor: pointer;
         font-family: inherit;
         transition: background 0.2s ease, border-color 0.2s ease;
+        white-space: nowrap;
     }
 
     .diet-btn.on {
-        border-color: #0b1426;
-        background: #fff4d6;
+        border-color: #7a3b2e;
+        background: #fff;
     }
 
     .dt-ic {
         width: 20px;
         height: 20px;
-        border-radius: 5px;
+        border-radius: 4px;
         background: #fff;
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        flex: none;
     }
 
     .dt-ic i {
@@ -210,6 +212,48 @@
 
     .dt-non i {
         background: #b91c1c;
+    }
+
+    .diet-switch {
+        width: 44px;
+        height: 14px;
+        border-radius: 999px;
+        background: #d9d9d9;
+        position: relative;
+        flex: none;
+        transition: background 0.2s ease;
+    }
+
+    .diet-switch::after {
+        content: "";
+        position: absolute;
+        top: -2px;
+        left: 0;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #fff;
+        border: 2px solid #9ca3af;
+        box-sizing: border-box;
+        transition: left 0.2s ease, border-color 0.2s ease;
+    }
+
+    .diet-btn[data-diet="veg"].on .diet-switch {
+        background: #bbf7d0;
+    }
+
+    .diet-btn[data-diet="veg"].on .diet-switch::after {
+        left: 26px;
+        border-color: #16a34a;
+    }
+
+    .diet-btn[data-diet="non"].on .diet-switch {
+        background: #fecaca;
+    }
+
+    .diet-btn[data-diet="non"].on .diet-switch::after {
+        left: 26px;
+        border-color: #b91c1c;
     }
 
     .no-results {
@@ -825,11 +869,15 @@
 
         .diet-toggles {
             width: 100%;
+            gap: 8px;
         }
 
         .diet-btn {
             flex: 1;
             justify-content: center;
+            min-width: 0;
+            padding-right: 8px;
+            font-size: 0.84rem;
         }
 
         .menu-category {
@@ -921,13 +969,13 @@
 
 
 <style id="hpWhite">
-    /* ===== WHITE PAGE BACKGROUND ===== */
+    /* ===== MENU PAGE BACKGROUND ===== */
     html,
     body {
-        background: #ffffff !important;
+        background: #f7f4ee !important;
     }
     .menu-sticky-top {
-        background: #ffffff;
+        background: #f7f4ee;
         border: 0;
         box-shadow: none;
         overflow: visible;
@@ -1067,11 +1115,13 @@
         </div>
 
         <div class="diet-toggles">
-            <button type="button" class="diet-btn" data-diet="veg" aria-pressed="false">
+            <button type="button" class="diet-btn" data-diet="veg" role="switch" aria-checked="false">
                 <span class="dt-ic dt-veg"><i></i></span>Veg
+                <span class="diet-switch" aria-hidden="true"></span>
             </button>
-            <button type="button" class="diet-btn" data-diet="non" aria-pressed="false">
+            <button type="button" class="diet-btn" data-diet="non" role="switch" aria-checked="false">
                 <span class="dt-ic dt-non"><i></i></span>Non-veg
+                <span class="diet-switch" aria-hidden="true"></span>
             </button>
         </div>
     </div>
@@ -1582,7 +1632,7 @@
         dietButtons.forEach(function (button) {
             const on = button.dataset.diet === activeDiet;
             button.classList.toggle('on', on);
-            button.setAttribute('aria-pressed', on ? 'true' : 'false');
+            button.setAttribute('aria-checked', on ? 'true' : 'false');
         });
     }
 
@@ -1765,7 +1815,7 @@
             dietButtons.forEach(function (b) {
                 const on = b.dataset.diet === activeDiet;
                 b.classList.toggle('on', on);
-                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                b.setAttribute('aria-checked', on ? 'true' : 'false');
             });
 
             applyFilters();
