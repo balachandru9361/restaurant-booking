@@ -1540,9 +1540,51 @@
     const sections = document.querySelectorAll('.menu-category');
     const noResults = document.getElementById('noResults');
     const pills = document.querySelectorAll('.category-pill');
+    const dietToggles = document.querySelector('.diet-toggles');
+    const dietButtons = document.querySelectorAll('.diet-btn');
 
     let activeCategory = 'all';
     let activeDiet = '';   // '' = all, 'veg' = veg only, 'non' = non-veg only
+    let rememberedDiet = '';
+
+    function categorySupportsDietFilters(section) {
+        if (!section) return false;
+        const cards = section.querySelectorAll('.item-card');
+        let hasVeg = false;
+        let hasNonVeg = false;
+        cards.forEach(function (card) {
+            if (card.dataset.veg === '1') hasVeg = true;
+            else hasNonVeg = true;
+        });
+        return hasVeg && hasNonVeg;
+    }
+
+    function updateDietControls() {
+        let section = null;
+        if (activeCategory !== 'all') {
+            section = document.getElementById(activeCategory);
+        } else {
+            section = Array.from(sections).find(categorySupportsDietFilters);
+        }
+
+        const showDiet = activeCategory === 'all'
+            ? !!section
+            : categorySupportsDietFilters(section);
+
+        dietToggles.style.display = showDiet ? '' : 'none';
+
+        if (showDiet) {
+            activeDiet = rememberedDiet;
+        } else {
+            activeDiet = '';
+        }
+
+        dietButtons.forEach(function (button) {
+            const on = button.dataset.diet === activeDiet;
+            button.classList.toggle('on', on);
+            button.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    }
 
 
     function applyFilters() {
@@ -1705,6 +1747,7 @@
             activeCategory =
                 this.getAttribute('data-target');
 
+            updateDietControls();
             applyFilters();
             scrollToFirstVisible();
 
@@ -1713,12 +1756,13 @@
     });
 
     // Veg / Non-veg toggles: click once to filter, click again to turn the filter off
-    document.querySelectorAll('.diet-btn').forEach(function (btn) {
+    dietButtons.forEach(function (btn) {
         btn.addEventListener('click', function () {
             const d = this.dataset.diet;
             activeDiet = (activeDiet === d) ? '' : d;
+            rememberedDiet = activeDiet;
 
-            document.querySelectorAll('.diet-btn').forEach(function (b) {
+            dietButtons.forEach(function (b) {
                 const on = b.dataset.diet === activeDiet;
                 b.classList.toggle('on', on);
                 b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1728,6 +1772,9 @@
             scrollToFirstVisible();
         });
     });
+
+    updateDietControls();
+    applyFilters();
 
     // ===== Auto-play slideshow for item images (seamless circular loop) =====
     const SLIDE_INTERVAL = 2000; // 2 seconds (in milliseconds) - change the slide speed here only
