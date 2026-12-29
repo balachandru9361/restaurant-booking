@@ -44,14 +44,15 @@ class CustomerOrderCancellationTests(TestCase):
             data,
         )
 
-    def test_food_order_checkout_keeps_card_and_upi_methods(self):
+    def test_food_order_checkout_shows_only_qr_payment_method(self):
         response = self.client.get(
             reverse('orders:initiate_payment', args=[self.order.pk]),
         )
-        self.assertContains(response, 'data-pane="card"')
-        self.assertContains(response, 'data-pane="upi"')
-        self.assertContains(response, 'Card Number')
-        self.assertContains(response, 'UPI ID')
+        self.assertContains(response, 'id="pane-qr"')
+        self.assertNotContains(response, 'data-pane="card"')
+        self.assertNotContains(response, 'data-pane="upi"')
+        self.assertNotContains(response, 'Card Number')
+        self.assertNotContains(response, 'UPI ID')
 
     def test_customer_can_cancel_before_preparation_and_release_its_session(self):
         page = self.client.get(reverse('orders:order_history'))
