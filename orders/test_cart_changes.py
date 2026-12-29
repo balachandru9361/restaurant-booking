@@ -60,3 +60,43 @@ class CartTipTests(TestCase):
 
         order = Order.objects.get()
         self.assertEqual(order.total_amount, Decimal('100.00'))
+
+    def test_ajax_confirm_returns_payment_redirect_only_after_success(self):
+        self.client.post(
+            reverse('orders:add_to_cart', args=[self.food.pk]),
+            {'quantity': 1},
+        )
+        response = self.client.post(
+            reverse('orders:confirm_order'),
+            {
+                'guest_name': 'Tip Customer',
+                'guest_phone': '1234567890',
+                'order_type': 'takeaway',
+                'tip_amount': '50',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        order = Order.objects.get()
+        self.assertTrue(data['success'])
+        self.assertEqual(
+            data['redirect_url'],
+            reverse('orders:initiate_payment', args=[order.pk]),
+        )
+
+    def test_ajax_confirm_returns_error_without_creating_order(self):
+        response = self.client.post(
+            reverse('orders:confirm_order'),
+            {
+                'guest_name': '',
+                'guest_phone': '1234567890',
+                'order_type': 'takeaway',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()['success'])
+        self.assertEqual(Order.objects.count(), 0)

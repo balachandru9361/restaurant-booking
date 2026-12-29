@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.views.decorators.http import require_POST
 from django.db import transaction
 from django.db.models import F, Max, Q
+from django.urls import reverse
 from django.utils import timezone
 from menu.models import FoodItem, Option
 from booking.models import Table, TableSession
@@ -47,6 +48,13 @@ CUSTOMER_CANCELLABLE_STATUSES = ('pending', 'confirmed', 'preparing', 'ready')
 def _is_ajax(request):
     """True when the request comes from fetch() with the X-Requested-With header."""
     return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+
+def _confirm_order_error(request, message):
+    if _is_ajax(request):
+        return JsonResponse({'success': False, 'error': message}, status=400)
+    messages.error(request, message)
+    return redirect('orders:view_cart')
 
 
 def _forget_table(request):
@@ -785,14 +793,14 @@ def confirm_order(request):
     guest_name = request.POST.get('guest_name', '').strip()[:100]
     guest_phone = _clean_phone(request.POST.get('guest_phone', ''))
     if not guest_name or not guest_phone:
-        messages.error(request, 'Please enter your name and a valid 10 digit phone number.')
-        return redirect('orders:view_cart')
+        return _confirm_order_error(
+            request, 'Please enter your name and a valid 10 digit phone number.'
+        )
 
     cart = get_cart(request)
 
     if not cart:
-        messages.error(request, 'Your cart is empty.')
-        return redirect('orders:view_cart')
+        return _confirm_order_error(request, 'Your cart is empty.')
 
     cart_lines, subtotal, total = _get_cart_totals(request)
 
@@ -806,8 +814,7 @@ def confirm_order(request):
         ))
 
     if not order_items_data:
-        messages.error(request, 'No valid items in your cart.')
-        return redirect('orders:view_cart')
+        return _confirm_order_error(request, 'No valid items in your cart.')
 
     # Optional fixed tip. The browser cannot send or influence the amount.
     tip_amount = request.POST.get('tip_amount', '0')
@@ -950,8 +957,7 @@ def confirm_order(request):
                 table_session.mark_ordering()
 
     if validation_error:
-        messages.error(request, validation_error)
-        return redirect('orders:view_cart')
+        return _confirm_order_error(request, validation_error)
 
     # This browser can open the order (payment page, My Orders) from now on
     ids = request.session.get('guest_order_ids', [])
@@ -966,7 +972,10 @@ def confirm_order(request):
     request.session.pop('cart_options', None)
     request.session.modified = True
 
-    return redirect('orders:initiate_payment', order_id=order.id)
+    payment_url = reverse('orders:initiate_payment', args=[order.id])
+    if _is_ajax(request):
+        return JsonResponse({'success': True, 'redirect_url': payment_url})
+    return redirect(payment_url)
 
 
 def _payment_block(request, order):

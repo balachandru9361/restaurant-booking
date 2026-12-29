@@ -192,7 +192,7 @@
   @keyframes titlein { 0%{opacity:0;transform:translateY(16px) scale(.9)} 100%{opacity:1;transform:none} }
   .ov-bar { height:6px; border-radius:99px; background:#e5e7eb; margin-top:22px; overflow:hidden; }
   .ov-bar i { display:block; height:100%; width:0; border-radius:99px; background:linear-gradient(90deg,#ff6b6b,#ffb703,#22c55e); }
-  .overlay.show .ov-bar i { animation:fillbar 2.4s .3s linear forwards; }
+  .overlay.show .ov-bar i { animation:fillbar 2s linear forwards; }
   @keyframes fillbar { to { width:100%; } }
   .rain { position:fixed; top:-40px; z-index:2002; pointer-events:none; font-size:var(--s,26px); animation:rainfall var(--d,2.4s) linear forwards; }
   @keyframes rainfall { to { transform:translateY(112vh) rotate(var(--r,360deg)); } }
@@ -742,6 +742,11 @@
       return;
     }
 
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    overlay.classList.add('show');
+    $('#ovText').textContent = 'Sending your order...';
+
     var r = btn.getBoundingClientRect(), dot = document.createElement('span');
     dot.className = 'ripple';
     dot.style.left = (e.clientX - r.left) + 'px';
@@ -749,18 +754,41 @@
     btn.appendChild(dot);
     setTimeout(function () { dot.remove(); }, 700);
 
-    $('#ovText').textContent = 'Taking you to payment. The restaurant gets your order after you pay.';
-
     try { sessionStorage.removeItem(TIP_KEY); } catch (e2) {}
 
-    btn.classList.add('is-loading');
-    setTimeout(function () {
-      btn.classList.remove('is-loading');
-      btn.classList.add('is-done');
-      overlay.classList.add('show');
-      if (!reduce) burst();
-    }, reduce ? 0 : 900);
-    setTimeout(function () { HTMLFormElement.prototype.submit.call(form); }, reduce ? 300 : 2800);
+    var startedAt = performance.now();
+    fetch(form.action, {
+      method: 'POST',
+      headers: {
+        'X-CSRFToken': csrf,
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: new FormData(form)
+    })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok || !data.success) {
+            throw new Error(data.error || 'Could not send your order.');
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        btn.classList.remove('is-loading');
+        btn.classList.add('is-done');
+        $('#ovText').textContent = 'Taking you to payment. The restaurant gets your order after you pay.';
+        if (!reduce) burst();
+        var remaining = Math.max(0, 2000 - (performance.now() - startedAt));
+        setTimeout(function () {
+          window.location.assign(data.redirect_url);
+        }, remaining);
+      })
+      .catch(function (error) {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+        overlay.classList.remove('show');
+        alert(error.message || 'Could not send your order. Please try again.');
+      });
   });
 })();
 </script>
