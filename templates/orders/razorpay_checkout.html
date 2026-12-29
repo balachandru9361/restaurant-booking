@@ -1,5 +1,11 @@
 {% extends 'base.html' %}
 {% block title %}Payment - My Restaurant{% endblock %}
+{% block extra_head %}
+<style>
+html.payment-loading .pay-page { visibility:hidden; }
+</style>
+<script>document.documentElement.classList.add('payment-loading');</script>
+{% endblock %}
 
 {% block content %}
 <style>
@@ -80,6 +86,7 @@
 
 @media (max-width:760px) { .pay-wrap { grid-template-columns:1fr; } .pay-topbar { flex-wrap:wrap; gap:8px 14px; } }
 </style>
+<script>document.documentElement.classList.remove('payment-loading');</script>
 
 <div class="pay-page">
 

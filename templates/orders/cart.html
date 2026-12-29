@@ -147,8 +147,8 @@
   .ov-card h3 { font-family:'Sora',sans-serif; margin:0 0 8px; font-size:1.4rem; }
   .ov-card p { margin:0; color:var(--muted); font-size:.92rem; }
   .confetti { position:fixed; left:50%; top:46%; pointer-events:none; z-index:2001; }
-  .confetti span { position:absolute; width:9px; height:14px; border-radius:2px; background:var(--c); opacity:0; animation:fly 1.5s ease-out forwards; }
-  @keyframes fly { 0%{opacity:1; transform:translate(0,0) rotate(0)} 100%{opacity:0; transform:translate(var(--dx),var(--dy)) rotate(var(--rot))} }
+  .confetti span { position:absolute; width:7px; height:7px; border-radius:50%; background:var(--c); opacity:0; animation:fly 1s ease-out forwards; }
+  @keyframes fly { 0%{opacity:.9; transform:translate(0,0)} 100%{opacity:0; transform:translate(var(--dx),var(--dy))} }
 
   .empty { text-align:center; padding:60px 20px; background:#fff; border-radius:24px; box-shadow:0 6px 22px rgba(15,23,42,.07); }
   .empty .big { font-size:4.5rem; animation:float 3s ease-in-out infinite; display:inline-block; }
@@ -192,7 +192,7 @@
   @keyframes titlein { 0%{opacity:0;transform:translateY(16px) scale(.9)} 100%{opacity:1;transform:none} }
   .ov-bar { height:6px; border-radius:99px; background:#e5e7eb; margin-top:22px; overflow:hidden; }
   .ov-bar i { display:block; height:100%; width:0; border-radius:99px; background:linear-gradient(90deg,#ff6b6b,#ffb703,#22c55e); }
-  .overlay.show .ov-bar i { animation:fillbar 2s linear forwards; }
+  .overlay.show .ov-bar i { animation:fillbar 1.5s linear forwards; }
   @keyframes fillbar { to { width:100%; } }
   .rain { position:fixed; top:-40px; z-index:2002; pointer-events:none; font-size:var(--s,26px); animation:rainfall var(--d,2.4s) linear forwards; }
   @keyframes rainfall { to { transform:translateY(112vh) rotate(var(--r,360deg)); } }
@@ -702,16 +702,14 @@
   var colors = ['#ff6b6b', '#ffb703', '#22c55e', '#3b82f6', '#a855f7', '#ffffff'];
 
   function burst() {
-    for (var i = 0; i < 44; i++) {
-      var s = document.createElement('span'), angle = Math.random() * Math.PI * 2, dist = 140 + Math.random() * 260;
-      s.style.setProperty('--dx', Math.cos(angle) * dist + 'px');
-      s.style.setProperty('--dy', Math.sin(angle) * dist + 80 + 'px');
-      s.style.setProperty('--rot', (Math.random() * 720 - 360) + 'deg');
+    for (var i = 0; i < 12; i++) {
+      var s = document.createElement('span'), angle = (Math.PI * 2 * i) / 12;
+      s.style.setProperty('--dx', Math.round(Math.cos(angle) * (36 + (i % 3) * 12)) + 'px');
+      s.style.setProperty('--dy', Math.round(Math.sin(angle) * (36 + (i % 3) * 12)) + 'px');
       s.style.setProperty('--c', colors[i % colors.length]);
-      s.style.animationDelay = Math.random() * 0.15 + 's';
       box.appendChild(s);
     }
-    setTimeout(function () { box.innerHTML = ''; }, 2000);
+    setTimeout(function () { box.innerHTML = ''; }, 1500);
   }
 
   btn.addEventListener('click', function (e) {
@@ -774,11 +772,27 @@
         });
       })
       .then(function (data) {
+        fetch(data.redirect_url, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'force-cache'
+        })
+          .then(function (response) { return response.text(); })
+          .then(function (html) {
+            var match = html.match(/<img[^>]+id=["']qrImage["'][^>]+src=["']([^"']+)/);
+            if (!match) return;
+            var preload = document.createElement('link');
+            preload.rel = 'preload';
+            preload.as = 'image';
+            preload.href = match[1].replace(/&amp;/g, '&');
+            document.head.appendChild(preload);
+          })
+          .catch(function () {});
         btn.classList.remove('is-loading');
         btn.classList.add('is-done');
         $('#ovText').textContent = 'Taking you to payment. The restaurant gets your order after you pay.';
         if (!reduce) burst();
-        var remaining = Math.max(0, 2000 - (performance.now() - startedAt));
+        var remaining = Math.max(0, 1500 - (performance.now() - startedAt));
         setTimeout(function () {
           window.location.assign(data.redirect_url);
         }, remaining);
