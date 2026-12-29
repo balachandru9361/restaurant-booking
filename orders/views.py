@@ -531,6 +531,7 @@ def _cart_payload(request, **extra):
         'items': [
             {
                 'id': i['id'],
+                'item_id': i['id'],
                 'name': i['name'],
                 'price': _money(i['price']),
                 'quantity': i['quantity'],

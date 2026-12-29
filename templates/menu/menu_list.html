@@ -1273,7 +1273,12 @@
             },
             body: new URLSearchParams(data || {})
         }).then(function (res) {
-            return res.json();
+            return res.json().then(function (data) {
+                if (!res.ok) {
+                    throw new Error(data.error || 'Request failed');
+                }
+                return data;
+            });
         });
     }
 
@@ -1312,7 +1317,7 @@
         }
 
         document.querySelectorAll('.add-to-cart-form').forEach(function (form) {
-            const entry = form.dataset.hasOptions === '1' ? null : map[form.dataset.itemId];
+            const entry = map[form.dataset.itemId];
             const stepper = form.querySelector('.card-qty');
             if (!stepper) return;
 
@@ -1334,6 +1339,11 @@
         if (!btn) return;
 
         const stepper = btn.closest('.card-qty');
+        if (stepper.dataset.busy === '1') return;
+        stepper.dataset.busy = '1';
+        stepper.querySelectorAll('button').forEach(function (control) {
+            control.disabled = true;
+        });
         const id = stepper.dataset.cartId;
         const qty = parseInt(stepper.dataset.qty, 10) || 1;
 
@@ -1348,11 +1358,17 @@
 
         btn.disabled = true;
         request.then(function (data) {
-            btn.disabled = false;
+            stepper.dataset.busy = '0';
+            stepper.querySelectorAll('button').forEach(function (control) {
+                control.disabled = false;
+            });
             renderCartPanel(data);
         }).catch(function (err) {
             console.error(err);
-            btn.disabled = false;
+            stepper.dataset.busy = '0';
+            stepper.querySelectorAll('button').forEach(function (control) {
+                control.disabled = false;
+            });
             showToast('Could not update cart. Try again.', true);
         });
     });
@@ -1413,10 +1429,14 @@
             e.preventDefault();
 
             const btn = form.querySelector('.btn-cart');
+            const stepper = form.querySelector('.card-qty');
+            if (stepper.dataset.busy === '1') return;
+            stepper.dataset.busy = '1';
             btn.disabled = true;
 
             postForm(form.action, {quantity: 1})
                 .then(function (data) {
+                    stepper.dataset.busy = '0';
                     btn.disabled = false;
                     if (data.success) {
                         renderCartPanel(data);
@@ -1427,6 +1447,7 @@
                 })
                 .catch(function (err) {
                     console.error(err);
+                    stepper.dataset.busy = '0';
                     btn.disabled = false;
                     showToast('Failed to add item. Please try again.', true);
                 });
@@ -1982,15 +2003,6 @@
             document.documentElement.classList.remove('im-lock');
             current = null;
         }
-
-        // Capture phase: runs before the old direct-add handler, so ADD opens the popup instead
-        document.addEventListener('submit', function (e) {
-            var form = e.target;
-            if (!form.classList || !form.classList.contains('add-to-cart-form')) { return; }
-            e.preventDefault();
-            e.stopPropagation();
-            openModal(form);
-        }, true);
 
         el.minus.addEventListener('click', function () { if (qty > 1) { qty--; refresh(); } });
         el.plus.addEventListener('click', function () { if (qty < MAX_QTY) { qty++; refresh(); } });
