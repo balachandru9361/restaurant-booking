@@ -1561,12 +1561,6 @@
       .catch(() => { /* keep old DOM if refresh fails; next poll will retry */ });
   }
 
-  // Every 20 sec refresh the page data, so a "Payment pending" lock opens
-  // by itself once the cash is marked as received (by the server or the admin).
-  // This also refreshes Today's Bookings, so when the admin approves a booking or
-  // changes its tables, the new tables show here by themselves.
-  setInterval(refreshLive, 20000);
-
   // ---- Live messages: new customer order + kitchen marked Ready + cash received ----
   (function () {
     const region = () => document.getElementById('liveRegion');
@@ -1645,7 +1639,7 @@
         })
         .catch(() => {});
     }
-    setInterval(poll, 6000);
+    setInterval(poll, 10000);
   })();
 
   // ---- Send to Kitchen / Reject (event delegation, because liveRegion gets re-rendered) ----
