@@ -1595,7 +1595,6 @@
 
     let activeCategory = 'all';
     let activeDiet = '';   // '' = all, 'veg' = veg only, 'non' = non-veg only
-    let rememberedDiet = '';
 
     function categorySupportsDietFilters(section) {
         if (!section) return false;
@@ -1622,12 +1621,7 @@
             : categorySupportsDietFilters(section);
 
         dietToggles.style.display = showDiet ? '' : 'none';
-
-        if (showDiet) {
-            activeDiet = rememberedDiet;
-        } else {
-            activeDiet = '';
-        }
+        activeDiet = '';
 
         dietButtons.forEach(function (button) {
             const on = button.dataset.diet === activeDiet;
@@ -1797,6 +1791,7 @@
             activeCategory =
                 this.getAttribute('data-target');
 
+            activeDiet = '';
             updateDietControls();
             applyFilters();
             scrollToFirstVisible();
@@ -1810,7 +1805,6 @@
         btn.addEventListener('click', function () {
             const d = this.dataset.diet;
             activeDiet = (activeDiet === d) ? '' : d;
-            rememberedDiet = activeDiet;
 
             dietButtons.forEach(function (b) {
                 const on = b.dataset.diet === activeDiet;

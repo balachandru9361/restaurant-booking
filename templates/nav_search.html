@@ -13,10 +13,10 @@
       <button type="button" id="navSearchClose" class="ns-close">Close</button>
     </div>
     <div class="ns-filters" id="nsFilters">
-      <button type="button" id="nsVeg" class="ns-tg" aria-pressed="false" aria-label="Veg only" title="Veg only">
+      <button type="button" id="nsVeg" class="ns-tg" role="switch" aria-checked="false" aria-label="Veg only" title="Veg only">
         <span class="ns-ic ns-ic-veg"></span><span class="ns-sw"></span>
       </button>
-      <button type="button" id="nsNon" class="ns-tg" aria-pressed="false" aria-label="Non-veg only" title="Non-veg only">
+      <button type="button" id="nsNon" class="ns-tg" role="switch" aria-checked="false" aria-label="Non-veg only" title="Non-veg only">
         <span class="ns-ic ns-ic-non"></span><span class="ns-sw"></span>
       </button>
     </div>
@@ -98,7 +98,7 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
   var clr = g("navSearchClear"), closeBtn = g("navSearchClose");
   var cats = g("navSearchCats"), items = g("navSearchItems"), msg = g("navSearchMsg");
   var timer = null, last = null, lastData = null, lastQ = "";
-  var mode = "", rememberedMode = "", selectedCategory = "";
+  var mode = "", selectedCategory = "";
   var root = document.documentElement;
 
   function openPanel() {
@@ -106,7 +106,6 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     clr.hidden = true;
     selectedCategory = "";
     mode = "";
-    rememberedMode = "";
     setModeControls();
     panel.hidden = false;
     panel.classList.add("open");
@@ -124,7 +123,6 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     clr.hidden = true;
     selectedCategory = "";
     mode = "";
-    rememberedMode = "";
     setModeControls();
   }
   function el(tag, cls, text) {
@@ -138,10 +136,6 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     var allCats = data.categories || [];
     lastData = data;
     lastQ = q;
-    var selectedCategoryName = "";
-    allCats.forEach(function (c) {
-      if (String(c.id) === selectedCategory) selectedCategoryName = c.name;
-    });
     var categoryItems = allItems.filter(function (it) {
       return !selectedCategory || it.category_id === Number(selectedCategory);
     });
@@ -152,8 +146,6 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     filters.hidden = !supportsDiet;
     if (!supportsDiet) {
       mode = "";
-    } else {
-      mode = rememberedMode;
     }
     setModeControls();
     var list = categoryItems.filter(function (it) {
@@ -170,6 +162,7 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
       allChip.classList.toggle("active", !selectedCategory);
       allChip.addEventListener("click", function () {
         selectedCategory = "";
+        mode = "";
         render(lastData, lastQ);
       });
       cats.appendChild(allChip);
@@ -179,6 +172,7 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
         chip.classList.toggle("active", String(c.id) === selectedCategory);
         chip.addEventListener("click", function () {
           selectedCategory = String(c.id);
+          mode = "";
           render(lastData, lastQ);
         });
         cats.appendChild(chip);
@@ -215,7 +209,6 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
 
   function setMode(m) {
     mode = (mode === m) ? "" : m;
-    rememberedMode = mode;
     setModeControls();
     if (lastData) { render(lastData, lastQ); }
   }
@@ -223,8 +216,8 @@ html.ns-lock, html.ns-lock body{overflow:hidden}
     var v = g("nsVeg"), n = g("nsNon");
     v.classList.toggle("on", mode === "veg");
     n.classList.toggle("on", mode === "non");
-    v.setAttribute("aria-pressed", mode === "veg" ? "true" : "false");
-    n.setAttribute("aria-pressed", mode === "non" ? "true" : "false");
+    v.setAttribute("aria-checked", mode === "veg" ? "true" : "false");
+    n.setAttribute("aria-checked", mode === "non" ? "true" : "false");
   }
   g("nsVeg").addEventListener("click", function () { setMode("veg"); });
   g("nsNon").addEventListener("click", function () { setMode("non"); });
