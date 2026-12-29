@@ -276,6 +276,16 @@
   .tbl-chip input { position: absolute; left: 12px; top: 11px; width: 16px; height: 16px; accent-color: #16a34a; cursor: pointer; }
   .tbl-chip small { font-weight: 600; color: #888; font-size: 11.5px; }
   .tbl-chip em { font-style: normal; font-size: 11px; font-weight: 700; color: #c2570c; max-width: 170px; }
+  .capacity-edit-btn { position: absolute; right: 7px; top: 7px; border: 0; background: transparent; color: #6b7280; cursor: pointer; font-size: 13px; padding: 2px; line-height: 1; }
+  .capacity-editor { display: none; width: 100%; gap: 5px; align-items: center; margin-top: 4px; }
+  .capacity-editor.open { display: flex; }
+  .capacity-editor input { width: 58px; min-width: 58px; height: 28px; border: 1px solid #d1d5db; border-radius: 6px; padding: 3px 6px; }
+  .capacity-editor button { border: 0; border-radius: 6px; padding: 5px 7px; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .capacity-editor .save-capacity { background: #16a34a; color: #fff; }
+  .capacity-editor .cancel-capacity { background: #e5e7eb; color: #374151; }
+  .capacity-edit-error { display: none; color: #b91c1c; font-size: 11px; margin-top: 4px; max-width: 170px; }
+  .capacity-edit-error.show { display: block; }
+  .capacity-permanent-note { color: #888; font-size: 11.5px; margin: -4px 0 10px; }
   .tbl-chip:hover { border-color: #22c55e; }
   .tbl-chip.checked { border-color: #16a34a; background: #f0fdf4; }
   .tbl-chip.is-held { border-color: #fdba74; background: #fff7ed; }
@@ -544,6 +554,7 @@
         {{ booking.guests }} guest{{ booking.guests|pluralize }} · the chosen tables must have at least {{ booking.guests }} seats in total.
         The ticked tables are a suggestion, you can change them.
       </div>
+      <div class="capacity-permanent-note">This changes the table permanently.</div>
       <div class="table-grid">
         {% for o in booking.ui_options %}
         <label class="tbl-chip {% if o.conflict %}is-held{% endif %}" {% if o.conflict %}title="{{ o.conflict }}"{% endif %}>
@@ -551,7 +562,14 @@
                  data-cap="{{ o.capacity }}" {% if o.conflict %}data-held="1"{% endif %}
                  {% if o.selected %}checked{% endif %}>
           <span>🪑 Table {{ o.number }}</span>
-          <small>{{ o.capacity }} seats</small>
+          <small class="table-capacity">{{ o.capacity }} seats</small>
+          <button type="button" class="capacity-edit-btn" data-table-id="{{ o.id }}" data-url="{% url 'dashboard:update_table_capacity' o.id %}" aria-label="Edit capacity for Table {{ o.number }}" title="Edit seat capacity">✎</button>
+          <span class="capacity-editor">
+            <input type="number" min="1" value="{{ o.capacity }}" aria-label="Table {{ o.number }} seat capacity">
+            <button type="button" class="save-capacity">Save</button>
+            <button type="button" class="cancel-capacity">Cancel</button>
+          </span>
+          <span class="capacity-edit-error"></span>
           {% if o.conflict %}<em>⚠️ {{ o.conflict }}</em>{% endif %}
         </label>
         {% empty %}
@@ -681,6 +699,93 @@
     force.hidden = !held;
     if (!held) force.querySelector('input').checked = false;
   }
+
+  document.querySelectorAll('.approve-panel').forEach(function (panel) {
+    panel.addEventListener('click', function (e) {
+      const editBtn = e.target.closest('.capacity-edit-btn');
+      const editor = e.target.closest('.capacity-editor');
+      const error = e.target.closest('.capacity-edit-error');
+      if (editBtn || editor || error) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (!editBtn) return;
+
+      const chip = editBtn.closest('.tbl-chip');
+      const currentEditor = chip.querySelector('.capacity-editor');
+      const input = currentEditor.querySelector('input');
+      const errorEl = chip.querySelector('.capacity-edit-error');
+      input.value = chip.querySelector('.table-capacity').textContent.match(/\d+/)[0];
+      errorEl.textContent = '';
+      errorEl.classList.remove('show');
+      currentEditor.classList.add('open');
+      input.focus();
+      input.select();
+    });
+
+    panel.addEventListener('click', function (e) {
+      const cancel = e.target.closest('.cancel-capacity');
+      if (!cancel) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const chip = cancel.closest('.tbl-chip');
+      chip.querySelector('.capacity-editor').classList.remove('open');
+      chip.querySelector('.capacity-edit-error').classList.remove('show');
+    });
+
+    panel.addEventListener('click', function (e) {
+      const save = e.target.closest('.save-capacity');
+      if (!save) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const chip = save.closest('.tbl-chip');
+      const editor = chip.querySelector('.capacity-editor');
+      const input = editor.querySelector('input');
+      const errorEl = chip.querySelector('.capacity-edit-error');
+      const capacity = parseInt(input.value, 10);
+      errorEl.textContent = '';
+      errorEl.classList.remove('show');
+
+      if (!Number.isFinite(capacity) || capacity < 1) {
+        errorEl.textContent = 'Capacity must be at least 1 seat.';
+        errorEl.classList.add('show');
+        input.focus();
+        return;
+      }
+
+      save.disabled = true;
+      fetch(chip.querySelector('.capacity-edit-btn').dataset.url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-CSRFToken': panel.querySelector('[name=csrfmiddlewaretoken]').value,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: 'capacity=' + encodeURIComponent(capacity)
+      })
+        .then(function (res) {
+          return res.json().then(function (data) {
+            return { ok: res.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.data.error || 'Could not save table capacity.');
+          const checkbox = chip.querySelector('input[type="checkbox"]');
+          checkbox.dataset.cap = result.data.capacity;
+          chip.querySelector('.table-capacity').textContent = result.data.capacity + ' seats';
+          editor.classList.remove('open');
+          updatePanel(panel);
+        })
+        .catch(function (err) {
+          errorEl.textContent = err.message;
+          errorEl.classList.add('show');
+        })
+        .then(function () {
+          save.disabled = false;
+        });
+    });
+  });
 
   document.querySelectorAll('.approve-panel').forEach(function (panel) {
     panel.addEventListener('change', function () { updatePanel(panel); });

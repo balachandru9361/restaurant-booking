@@ -594,6 +594,26 @@ class BugFixRegressionTests(TestCase):
             302,
         )
 
+    def test_inline_table_capacity_validation(self):
+        table = Table.objects.create(number=8, capacity=4, table_type=Table.BOOKING)
+        self._booking(status='pending_approval', table=table, guests=2)
+        self.client.force_login(self.admin)
+        url = reverse('dashboard:update_table_capacity', args=[table.pk])
+
+        response = self.client.post(url, {'capacity': 1})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('already has 2 seat', response.json()['error'])
+
+        response = self.client.post(url, {'capacity': 5})
+        self.assertEqual(response.status_code, 200)
+        table.refresh_from_db()
+        self.assertEqual(table.capacity, 5)
+
+        staff = User.objects.create_user('capacity-server', password='x', is_staff=True)
+        Profile.objects.create(user=staff, role='server')
+        self.client.force_login(staff)
+        self.assertEqual(self.client.post(url, {'capacity': 6}).status_code, 302)
+
     def test_cancel_page_opens(self):
         b = self._booking()
         self.client.force_login(self.alice)
