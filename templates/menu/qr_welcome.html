@@ -161,7 +161,7 @@
 
 <script>
 (function () {
-  var HOME = "{{ home_url|default:'/'|escapejs }}";
+  var MENU = "{{ menu_url|default:'/menu/'|escapejs }}";
   var NAME = "Chandru Restaurant";
   var REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var done = false;
@@ -171,7 +171,7 @@
     if (done) return;
     done = true;
     $('stage').classList.add('leave');
-    setTimeout(function () { location.replace(HOME); }, 320);
+    setTimeout(function () { location.replace(MENU); }, 320);
   };
 
   /* greeting by local time */
@@ -253,7 +253,7 @@
 
   setTimeout(function () { burst(); if (navigator.vibrate) navigator.vibrate([20, 30, 20]); }, 1850);
 
-  setTimeout(go, 2800);   // about 2.8 seconds in total, then the home page
+  setTimeout(go, 2800);   // about 2.8 seconds in total, then the menu
 })();
 </script>
 </body>

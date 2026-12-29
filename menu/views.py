@@ -17,8 +17,8 @@ def home(request):
 
 
 def qr_welcome(request):
-    # Customer scans the table QR -> orders.views.select_table saves the table in
-    # the session and sends them here -> short welcome animation -> home page.
+    # Customers reach this page after orders.views.select_table stores their
+    # table in the session. The welcome animation is only a short interlude.
     table_no = None
     table_id = request.session.get('selected_table')
     if table_id:
@@ -27,7 +27,7 @@ def qr_welcome(request):
             table_no = table.number
     return render(request, 'menu/qr_welcome.html', {
         'table_no': table_no,
-        'home_url': reverse('home'),
+        'menu_url': reverse('menu_list'),
     })
 
 
