@@ -71,6 +71,7 @@
   .quick-notes { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   .quick-notes button { border:1.5px dashed #d1d5db; background:#fff; border-radius:999px; padding:6px 14px; font:inherit; font-size:.8rem; cursor:pointer; transition:.2s; }
   .quick-notes button:hover { border-color:var(--gold); background:#fffbeb; }
+  .quick-notes button.selected { border-style:solid; border-color:var(--gold); background:#fffbeb; color:#7c4a03; font-weight:700; }
   .note-count { text-align:right; color:#9ca3af; font-size:.75rem; margin-top:4px; }
 
   /* suggestions */
@@ -351,12 +352,6 @@
           <p class="guests-hint bad" id="noSeatsMessage">No seats available.</p>
           {% endif %}
           <p class="guests-hint" id="guestsHint"></p>
-          <label for="customerTypeInput">Customer type</label>
-          <select class="guests-input" id="customerTypeInput" name="customer_type" form="checkoutForm">
-            {% for value, label in customer_type_choices %}
-            <option value="{{ value }}">{{ label }}</option>
-            {% endfor %}
-          </select>
         </div>
         {% endif %}
 
@@ -381,16 +376,16 @@
         <p class="tip-title">💝 Add a tip for our team</p>
         <p class="tip-sub">Optional. Goes to the restaurant staff.</p>
         <div class="tip-opts">
-          <input type="radio" id="tip-0" name="tip_percent" value="0" form="checkoutForm" checked>
+          <input type="radio" id="tip-0" name="tip_amount" value="0" form="checkoutForm" checked>
           <label for="tip-0">No tip</label>
-          <input type="radio" id="tip-5" name="tip_percent" value="5" form="checkoutForm">
-          <label for="tip-5">5%<small id="tipHint5"></small></label>
-          <input type="radio" id="tip-10" name="tip_percent" value="10" form="checkoutForm">
-          <label for="tip-10">10%<small id="tipHint10"></small></label>
+          <input type="radio" id="tip-50" name="tip_amount" value="50" form="checkoutForm">
+          <label for="tip-50">₹50</label>
+          <input type="radio" id="tip-100" name="tip_amount" value="100" form="checkoutForm">
+          <label for="tip-100">₹100</label>
         </div>
       </div>
 
-      <div class="row tip" id="tipRow" hidden><span>Tip (<span id="tipPctText">5</span>%)</span><span>+ ₹<span id="sumTip">0.00</span></span></div>
+      <div class="row tip" id="tipRow" hidden><span>Tip</span><span>+ ₹<span id="sumTip">0.00</span></span></div>
       <div class="row total"><span>Total</span><span>₹<span id="sumTotal" data-base="{{ total|stringformat:'f' }}">{{ total|inr }}</span></span></div>
       <div class="mini"><span>Order type</span><b id="sumType">Dine-in</b></div>
 
@@ -503,24 +498,20 @@
     el._raf = requestAnimationFrame(step);
   }
 
-  // ---- tip (5% / 10%) ----
+  // ---- fixed tips: server calculates the final amount and total ----
   var totalEl = $('#sumTotal');
   var baseTotal = parseFloat(totalEl.dataset.base) || 0;   // subtotal (no tip)
-  var TIP_KEY = 'cartTipPercent';
+  var TIP_KEY = 'cartTipAmount';
 
-  function tipPercent() {
-    var c = document.querySelector('input[name=tip_percent]:checked');
-    return c ? parseInt(c.value, 10) : 0;
+  function tipAmount() {
+    var c = document.querySelector('input[name=tip_amount]:checked');
+    var value = c ? parseInt(c.value, 10) : 0;
+    return value === 50 || value === 100 ? value : 0;
   }
-  function tipOf(base, pct) { return Math.round(base * pct) / 100; }
 
   function renderTotals(animate) {
-    var pct = tipPercent();
-    var tip = tipOf(baseTotal, pct);
-    $('#tipHint5').textContent = '₹' + inr(tipOf(baseTotal, 5));
-    $('#tipHint10').textContent = '₹' + inr(tipOf(baseTotal, 10));
-    $('#tipRow').hidden = pct === 0;
-    $('#tipPctText').textContent = pct;
+    var tip = tipAmount();
+    $('#tipRow').hidden = tip === 0;
     $('#sumTip').textContent = inr(tip);
     var total = baseTotal + tip;
     if (animate) {
@@ -535,15 +526,15 @@
   // restore the tip the customer picked before a reload
   try {
     var saved = sessionStorage.getItem(TIP_KEY);
-    if (saved === '5' || saved === '10') {
+    if (saved === '50' || saved === '100') {
       var r = document.getElementById('tip-' + saved);
       if (r) r.checked = true;
     }
   } catch (e) {}
 
-  document.querySelectorAll('input[name=tip_percent]').forEach(function (r) {
+  document.querySelectorAll('input[name=tip_amount]').forEach(function (r) {
     r.addEventListener('change', function () {
-      try { sessionStorage.setItem(TIP_KEY, String(tipPercent())); } catch (e) {}
+      try { sessionStorage.setItem(TIP_KEY, String(tipAmount())); } catch (e) {}
       renderTotals(true);
     });
   });
@@ -667,16 +658,36 @@
 
   // ---- cooking notes ----
   var noteBox = $('#noteBox'), noteCount = $('#noteCount');
-  noteBox.addEventListener('input', function () { noteCount.textContent = noteBox.value.length; });
-  document.querySelectorAll('.quick-notes button').forEach(function (b) {
+  var noteButtons = Array.prototype.slice.call(document.querySelectorAll('.quick-notes button'));
+
+  function noteParts() {
+    return noteBox.value.split(',').map(function (part) { return part.trim(); }).filter(Boolean);
+  }
+
+  function syncNoteButtons() {
+    var parts = noteParts();
+    noteButtons.forEach(function (b) {
+      b.classList.toggle('selected', parts.indexOf(b.dataset.note) !== -1);
+      b.setAttribute('aria-pressed', parts.indexOf(b.dataset.note) !== -1 ? 'true' : 'false');
+    });
+    noteCount.textContent = noteBox.value.length;
+  }
+
+  noteBox.addEventListener('input', syncNoteButtons);
+  noteButtons.forEach(function (b) {
     b.addEventListener('click', function () {
-      var add = b.dataset.note;
-      if (noteBox.value.indexOf(add) === -1) {
-        noteBox.value = (noteBox.value ? noteBox.value.replace(/[ ,.]+$/, '') + ', ' : '') + add;
-        noteBox.dispatchEvent(new Event('input'));
+      var parts = noteParts();
+      var index = parts.indexOf(b.dataset.note);
+      if (index === -1) {
+        parts.push(b.dataset.note);
+      } else {
+        parts.splice(index, 1);
       }
+      noteBox.value = parts.join(', ').slice(0, 255);
+      syncNoteButtons();
     });
   });
+  syncNoteButtons();
 
   // ---- Confirm Order animation ----
   var btn = $('#confirmBtn'), overlay = $('#successOverlay'), box = $('#confetti');

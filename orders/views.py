@@ -23,8 +23,8 @@ from .services import process_order_refund, release_cancelled_order_seats
 # Highest quantity of one dish a customer can put in the cart
 MAX_QTY = 20
 
-# Tip percentages the cart page offers. Anything else is treated as no tip.
-ALLOWED_TIPS = ('5', '10')
+# Fixed tip amounts the cart page offers. Anything else is treated as no tip.
+ALLOWED_TIPS = ('0', '50', '100')
 
 # A dine-in table session older than this is treated as finished, even if the
 # staff forgot to close the table. This stops a customer ordering "again" from home
@@ -585,13 +585,11 @@ def cart_data(request):
     return JsonResponse(_cart_payload(request))
 
 
-def _calc_tip(total, tip_percent):
-    """Tip on the total amount. Rounds half-up to 2 places, the same
-    way the cart page JavaScript does, so both show the same paisa."""
-    if tip_percent not in ALLOWED_TIPS:
+def _calc_tip(total, tip_amount):
+    """Return a trusted, fixed tip amount for the server-calculated total."""
+    if tip_amount not in ALLOWED_TIPS:
         return Decimal('0.00')
-    tip = Decimal(total) * Decimal(tip_percent) / Decimal('100')
-    return tip.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return Decimal(tip_amount).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
 ARRIVAL_MODES = ('asap', '15', '30', '45', '60', 'custom')
@@ -608,16 +606,16 @@ def _collect_cart_options(data):
     if arrival_mode not in ARRIVAL_MODES:
         arrival_mode = 'asap'
 
-    tip_percent = data.get('tip_percent', '0')
-    if tip_percent not in ALLOWED_TIPS:
-        tip_percent = '0'
+    tip_amount = data.get('tip_amount', '0')
+    if tip_amount not in ALLOWED_TIPS:
+        tip_amount = '0'
 
     return {
         'order_type': order_type,
         'arrival_mode': arrival_mode,
         'arrival_custom': data.get('arrival_custom', '').strip()[:5],
         'note': data.get('note', '').strip()[:255],
-        'tip_percent': tip_percent,
+        'tip_amount': tip_amount,
     }
 
 
@@ -663,7 +661,6 @@ def view_cart(request):
         'known_guests': known_guests,
         'available_seats': available_seats,
         'guest_options': guest_options,
-        'customer_type_choices': TableSession.CUSTOMER_TYPE_CHOICES,
         'no_seats_available': bool(selected_table and available_seats == 0),
     }
     return render(request, 'orders/cart.html', context)
@@ -811,10 +808,9 @@ def confirm_order(request):
         messages.error(request, 'No valid items in your cart.')
         return redirect('orders:view_cart')
 
-    # Optional tip (5% or 10% of the total). Always calculated
-    # here on the server, the browser only sends the percent.
-    tip_percent = request.POST.get('tip_percent', '0')
-    total = Decimal(total) + _calc_tip(total, tip_percent)
+    # Optional fixed tip. The browser cannot send or influence the amount.
+    tip_amount = request.POST.get('tip_amount', '0')
+    total = Decimal(total) + _calc_tip(total, tip_amount)
 
     # Order options from the cart page form
     order_type = request.POST.get('order_type', 'dine_in')
