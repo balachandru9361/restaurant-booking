@@ -98,7 +98,8 @@
   <p>Welcome back, {{ request.user.username }}! Here's what's happening today.</p>
 </div>
 
-<div id="liveRegion">
+<div id="liveRegion" data-last-booking-id="{{ latest_booking_id }}"
+     data-known-paid-ids="{{ pending_approval_ids|join:', ' }}">
 
 <!-- CHANGED: stat cards moved to the top -->
 <div class="stats-grid">

@@ -212,6 +212,11 @@ def admin_dashboard(request):
         'total_grocery': len(store_items),
         'low_stock_count': len(store_low),
         'low_stock_items': store_low[:5],
+        'latest_booking_id': TableBooking.objects.order_by('-id').values_list('id', flat=True).first() or 0,
+        'pending_approval_ids': list(TableBooking.objects.filter(
+            status='pending_approval',
+            payment_status='paid',
+        ).values_list('id', flat=True)),
     }
     return render(request, 'dashboard/admin_home.html', context)
 
@@ -565,6 +570,11 @@ def manage_bookings(request):
         'counts': counts,
         'status_counts': status_counts,
         'seats_per_table': SEATS_PER_TABLE,
+        'latest_booking_id': TableBooking.objects.order_by('-id').values_list('id', flat=True).first() or 0,
+        'pending_approval_ids': list(TableBooking.objects.filter(
+            status='pending_approval',
+            payment_status='paid',
+        ).values_list('id', flat=True)),
     })
 
 
@@ -3021,6 +3031,49 @@ def admin_poll(request):
     ]
     sig = hashlib.md5(repr(parts).encode('utf-8')).hexdigest()
     return JsonResponse({'sig': sig})
+
+
+@admin_required
+def booking_poll(request):
+    """Return newly created table bookings for live admin notifications."""
+    try:
+        since_id = max(0, int(request.GET.get('since', 0)))
+    except (TypeError, ValueError):
+        since_id = 0
+
+    bookings = (
+        TableBooking.objects
+        .select_related('table')
+        .filter(
+            id__gt=since_id,
+            status='pending_approval',
+            payment_status='paid',
+        )
+        .order_by('id')
+    )
+    return JsonResponse({
+        'count': TableBooking.objects.count(),
+        'pending_approval_count': TableBooking.objects.filter(
+            status='pending_approval',
+            payment_status='paid',
+        ).count(),
+        'bookings': [
+            {
+                'id': booking.id,
+                'name': booking.name,
+                'date': timezone.localtime(
+                    timezone.make_aware(datetime.combine(booking.booking_date, booking.booking_time))
+                ).strftime('%d %b %Y'),
+                'time': timezone.localtime(
+                    timezone.make_aware(datetime.combine(booking.booking_date, booking.booking_time))
+                ).strftime('%I:%M %p'),
+                'table': booking.table.number if booking.table_id else None,
+                'guests': booking.guests,
+                'status': booking.status,
+            }
+            for booking in bookings
+        ],
+    })
 
 
 # ---- Admin notifications (served orders) ----

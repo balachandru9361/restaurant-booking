@@ -315,7 +315,7 @@
         <a href="{% url 'dashboard:manage_menu' %}" class="{% if request.resolver_match.url_name == 'manage_menu' %}active{% endif %}">🍽️ Manage Menu</a>
         <a href="{% url 'dashboard:manage_tables' %}" class="{% if request.resolver_match.url_name == 'manage_tables' %}active{% endif %}">🪑 Manage Tables</a>
         <a href="{% url 'dashboard:table_qr_codes' %}" class="{% if request.resolver_match.url_name == 'table_qr_codes' %}active{% endif %}">📱 QR Codes</a>
-        <a href="{% url 'dashboard:manage_bookings' %}" class="{% if request.resolver_match.url_name == 'manage_bookings' %}active{% endif %}">📅 Manage Bookings</a>
+        <a href="{% url 'dashboard:manage_bookings' %}" class="{% if request.resolver_match.url_name == 'manage_bookings' %}active{% endif %}">📅 Manage Bookings <span class="nav-badge" id="bookingPendingBadge">0</span></a>
         <a href="{% url 'dashboard:manage_users' %}" class="{% if request.resolver_match.url_name == 'manage_users' %}active{% endif %}">👥 Manage Users</a>
         <a href="{% url 'dashboard:add_staff' %}" class="{% if request.resolver_match.url_name == 'add_staff' %}active{% endif %}">➕ Add Staff Login</a>
         <a href="{% url 'dashboard:manage_orders' %}" class="{% if request.resolver_match.url_name == 'manage_orders' %}active{% endif %}">🧾 Manage Orders</a>
@@ -796,6 +796,162 @@
     }
   })();
 </script>
+
+{% if request.user.is_superuser %}
+<script>
+  // Keep the Manage Bookings approval badge current on every admin page.
+  (function () {
+    var badge = document.getElementById('bookingPendingBadge');
+    if (!badge) return;
+    if (document.querySelector('[data-known-paid-ids]')) return;
+
+    function pollPendingBookings() {
+      fetch("{% url 'dashboard:booking_poll' %}?since=0", {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          var count = Number(data.pending_approval_count) || 0;
+          badge.textContent = count;
+          badge.classList.toggle('show', count > 0);
+        })
+        .catch(function () {});
+    }
+
+    pollPendingBookings();
+    setInterval(pollPendingBookings, 10000);
+  })();
+</script>
+
+<script>
+  // Live booking notifications for the admin Dashboard and Manage Bookings.
+  (function () {
+    var pageName = "{{ request.resolver_match.url_name }}";
+    if (pageName !== 'admin_home' && pageName !== 'manage_bookings') return;
+
+    var target = document.querySelector('[data-last-booking-id]');
+    if (!target) return;
+
+    var since = 0;
+    var seen = new Set(
+      (target.dataset.knownPaidIds || '').split(',')
+        .map(function (id) { return Number(id.trim()); })
+        .filter(function (id) { return id > 0; })
+    );
+    var pollUrl = "{% url 'dashboard:booking_poll' %}";
+    var pendingBadge = document.getElementById('bookingPendingBadge');
+
+    function updatePendingBadge(count) {
+      if (!pendingBadge) return;
+      pendingBadge.textContent = count;
+      pendingBadge.classList.toggle('show', count > 0);
+    }
+
+    function showToast(booking) {
+      var stack = document.getElementById('bookingAlertStack');
+      if (!stack) {
+        stack = document.createElement('div');
+        stack.id = 'bookingAlertStack';
+        stack.style.cssText = 'position:fixed;top:18px;right:18px;z-index:10001;display:flex;flex-direction:column;gap:10px';
+        document.body.appendChild(stack);
+      }
+      var toast = document.createElement('div');
+      toast.style.cssText = 'min-width:290px;max-width:390px;padding:14px 16px;border-radius:14px;color:#fff;background:#0f172a;border-left:5px solid #d9a441;box-shadow:0 12px 30px rgba(0,0,0,.35);font-family:Inter,sans-serif';
+
+      var title = document.createElement('div');
+      title.style.cssText = 'color:#f5c451;font-weight:800;margin-bottom:5px';
+      title.textContent = 'New booking';
+      var details = document.createElement('div');
+      details.style.cssText = 'font-size:.86rem;line-height:1.45';
+      details.textContent = booking.name + ' · ' + booking.date + ' · ' + booking.time
+        + ' · ' + (booking.table ? 'Table ' + booking.table : 'Table awaiting assignment')
+        + ' · ' + booking.guests + ' guests';
+      toast.append(title, details);
+      stack.appendChild(toast);
+      setTimeout(function () { toast.remove(); }, 7000);
+    }
+
+    function addManageBookingRow(booking) {
+      var list = document.getElementById('bookingsList');
+      if (!list || list.querySelector('[data-live-booking-id="' + booking.id + '"]')) return;
+
+      var empty = list.querySelector('.empty-state');
+      if (empty) empty.remove();
+
+      var card = document.createElement('div');
+      card.className = 'booking-card is-' + (booking.status || 'pending_payment');
+      card.dataset.liveBookingId = booking.id;
+      card.style.cursor = 'default';
+
+      var occasion = document.createElement('div');
+      occasion.className = 'occasion-icon';
+      occasion.textContent = '📅';
+
+      var main = document.createElement('div');
+      main.className = 'booking-main';
+      var nameRow = document.createElement('div');
+      nameRow.className = 'name-row';
+      var name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = booking.name;
+      var badge = document.createElement('span');
+      badge.className = 'hold-badge pending_payment';
+      badge.textContent = booking.status === 'pending_approval' ? '⏳ Paid · Waiting for approval' : '💰 Awaiting payment';
+      nameRow.append(name, badge);
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      var table = document.createElement('span');
+      table.textContent = booking.table ? '🪑 Table ' + booking.table : '🪑 Table awaiting assignment';
+      var date = document.createElement('span');
+      date.textContent = '🗓️ ' + booking.date + ' · ' + booking.time;
+      meta.append(table, date);
+      main.append(nameRow, meta);
+
+      var guests = document.createElement('div');
+      guests.className = 'guests-badge';
+      guests.textContent = '👥 ' + booking.guests;
+
+      var time = document.createElement('div');
+      time.className = 'booking-time-badge';
+      var dateValue = document.createElement('div');
+      dateValue.className = 'date';
+      dateValue.textContent = booking.date;
+      var timeValue = document.createElement('div');
+      timeValue.className = 'time';
+      timeValue.textContent = booking.time;
+      time.append(dateValue, timeValue);
+
+      card.append(occasion, main, guests, time);
+      list.prepend(card);
+    }
+
+    function pollBookings() {
+      fetch(pollUrl + '?since=' + encodeURIComponent(since), {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          updatePendingBadge(data.pending_approval_count);
+
+          (data.bookings || []).forEach(function (booking) {
+            if (seen.has(booking.id)) return;
+            seen.add(booking.id);
+            showToast(booking);
+            if (pageName === 'manage_bookings') addManageBookingRow(booking);
+          });
+        })
+        .catch(function () {});
+    }
+
+    pollBookings();
+    setInterval(pollBookings, 10000);
+  })();
+</script>
+{% endif %}
 
 
 {% if request.user.is_superuser %}

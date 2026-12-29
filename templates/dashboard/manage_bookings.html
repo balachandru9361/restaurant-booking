@@ -431,7 +431,8 @@
      href="?tab={{ tab }}&status=expired{% if q %}&q={{ q|urlencode }}{% endif %}">⌛ Expired <span class="c">{{ status_counts.expired }}</span></a>
 </div>
 
-<div class="bookings-list" id="bookingsList">
+<div class="bookings-list" id="bookingsList" data-last-booking-id="{{ latest_booking_id }}"
+     data-known-paid-ids="{{ pending_approval_ids|join:', ' }}">
   {% for booking in bookings %}
   <div class="booking-card is-{{ booking.status }}">
     <div class="occasion-icon">

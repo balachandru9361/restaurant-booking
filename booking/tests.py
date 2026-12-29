@@ -9,6 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Profile
 from orders.models import Order
 from orders.views import _get_tables_with_status
 from .availability import (
@@ -554,6 +555,44 @@ class BugFixRegressionTests(TestCase):
             'name': 'A', 'phone': '9876543210', 'guests': guests,
             'booking_date': self.day.isoformat(), 'booking_time': '19:00',
             'occasion': 'none', 'special_request': ''})
+
+    def test_booking_poll_returns_only_new_bookings_to_admin(self):
+        old = self._booking(status='pending_payment')
+        self.client.force_login(self.admin)
+
+        response = self.client.get(reverse('dashboard:booking_poll'), {'since': old.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['bookings'], [])
+        self.assertEqual(response.json()['pending_approval_count'], 0)
+
+        new = self._booking(status='pending_approval')
+        response = self.client.get(reverse('dashboard:booking_poll'), {'since': old.id})
+        data = response.json()
+        self.assertEqual([item['id'] for item in data['bookings']], [new.id])
+        self.assertEqual(data['bookings'][0]['name'], 'Alice')
+        self.assertEqual(data['bookings'][0]['guests'], 2)
+        self.assertIsNone(data['bookings'][0]['table'])
+        self.assertEqual(data['pending_approval_count'], 1)
+
+        new.status = 'confirmed'
+        new.save(update_fields=['status'])
+        response = self.client.get(reverse('dashboard:booking_poll'), {'since': old.id})
+        self.assertEqual(response.json()['pending_approval_count'], 0)
+
+        paid_later = self._booking(status='pending_payment')
+        paid_later.status = 'pending_approval'
+        paid_later.payment_status = 'paid'
+        paid_later.save(update_fields=['status', 'payment_status'])
+        response = self.client.get(reverse('dashboard:booking_poll'), {'since': 0})
+        self.assertIn(paid_later.id, [item['id'] for item in response.json()['bookings']])
+
+        staff = User.objects.create_user('server', password='x', is_staff=True)
+        Profile.objects.create(user=staff, role='server')
+        self.client.force_login(staff)
+        self.assertEqual(
+            self.client.get(reverse('dashboard:booking_poll')).status_code,
+            302,
+        )
 
     def test_cancel_page_opens(self):
         b = self._booking()
