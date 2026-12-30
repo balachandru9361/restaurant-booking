@@ -390,7 +390,10 @@ def _booking_slot_conflicts(booking):
                .select_related('table')
                .prefetch_related('extra_tables'))
     for other in earlier:
-        label = f'Held by booking #{other.pk} ({other.booking_time.strftime("%I:%M %p")})'
+        label = (
+            f'Reserved by {other.name} · {other.booking_date.strftime("%d %b %Y")} '
+            f'· {other.booking_time.strftime("%I:%M %p")}'
+        )
         for tb in _booking_tables(other):
             conflicts.setdefault(tb.id, label)
 
@@ -398,7 +401,12 @@ def _booking_slot_conflicts(booking):
     later = later_reservations(_booking_start(booking), exclude_booking_id=booking.pk)
     for table_id, hold in later.items():
         when = timezone.localtime(hold.start).strftime('%I:%M %p')
-        conflicts.setdefault(table_id, f'Reserved for later booking #{hold.obj.pk} ({when})')
+        owner = getattr(hold.obj, 'name', '') or f'booking #{hold.obj.pk}'
+        date = hold.start.strftime('%d %b %Y')
+        conflicts.setdefault(
+            table_id,
+            f'Reserved by {owner} · {date} · {when}',
+        )
 
     return conflicts
 
@@ -545,16 +553,25 @@ def manage_bookings(request):
 
         # Paid bookings awaiting review: build the table choices for approval.
         if b.status == 'pending_approval':
-            conflicts = _slot_conflicts(b)
-            free_tables = [t for t in tables_by_number if t.id not in conflicts]
-            b.ui_hidden_table_count = len(tables_by_number) - len(free_tables)
-            b.ui_options = [{
-                'id': t.id,
-                'number': t.number,
-                'capacity': t.capacity,
-                'conflict': '',
-                'selected': False,
-            } for t in free_tables]
+            hard_conflicts = _booking_slot_conflicts(b)
+            all_conflicts = _slot_conflicts(b)
+            b.ui_options = []
+            for table in tables_by_number:
+                conflict = all_conflicts.get(table.id, '')
+                hard_conflict = table.id in hard_conflicts
+                b.ui_options.append({
+                    'id': table.id,
+                    'number': table.number,
+                    'capacity': table.capacity,
+                    'conflict': conflict,
+                    'reserved': bool(conflict),
+                    'disabled': hard_conflict,
+                    'force_required': bool(conflict and not hard_conflict),
+                    'selected': False,
+                })
+            b.ui_options.sort(key=lambda option: (option['reserved'], option['number']))
+            b.ui_free_options = [o for o in b.ui_options if not o['reserved']]
+            b.ui_reserved_options = [o for o in b.ui_options if o['reserved']]
             b.ui_tables_needed = tables_needed(b.guests)
     page_obj.object_list = bookings
 

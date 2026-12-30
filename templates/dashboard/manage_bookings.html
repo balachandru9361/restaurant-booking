@@ -306,6 +306,12 @@
   .tbl-chip.checked { border-color: #16a34a; background: #f0fdf4; }
   .tbl-chip.is-held { border-color: #fdba74; background: #fff7ed; }
   .tbl-chip.is-held.checked { border-color: #ea580c; background: #ffedd5; }
+  .table-group-title { flex-basis: 100%; margin: 6px 0 2px; font-size: 13px; font-weight: 800; }
+  .table-group-title.free { color: #16a34a; }
+  .table-group-title.reserved { color: #c2410c; }
+  .tbl-chip.is-disabled { opacity: .72; cursor: not-allowed; background: #fff7ed; }
+  .tbl-chip.is-disabled input { cursor: not-allowed; }
+  .reserved-detail { font-size: 11.5px; font-weight: 600; color: #9a3412; max-width: 210px; }
   .seat-summary { font-size: 13px; font-weight: 700; color: #16a34a; margin-bottom: 10px; }
   .seat-summary.short { color: #b91c1c; }
   .force-row {
@@ -568,18 +574,17 @@
       {# The rule is only about SEATS (no fixed "6 seats per table" text). #}
       <div class="panel-sub">
         {{ booking.guests }} guest{{ booking.guests|pluralize }} · the chosen tables must have at least {{ booking.guests }} seats in total.
-        Select one or more free tables manually.
+        Select one or more tables manually.
       </div>
       <div class="capacity-permanent-note">This changes the table permanently.</div>
-      {% if booking.ui_hidden_table_count %}
-      <div class="panel-sub">{{ booking.ui_hidden_table_count }} held or reserved table{{ booking.ui_hidden_table_count|pluralize }} hidden.</div>
-      {% endif %}
       <div class="table-grid">
-        {% for o in booking.ui_options %}
-        <div class="tbl-chip {% if o.conflict %}is-held{% endif %}" data-table-id="{{ o.id }}" {% if o.conflict %}title="{{ o.conflict }}"{% endif %}>
+        {% if booking.ui_free_options %}
+        <div class="table-group-title free">Free</div>
+        {% endif %}
+        {% for o in booking.ui_free_options %}
+        <div class="tbl-chip" data-table-id="{{ o.id }}">
           <input type="checkbox" name="tables" value="{{ o.id }}"
-                 data-cap="{{ o.capacity }}" {% if o.conflict %}data-held="1"{% endif %}
-                 {% if o.selected %}checked{% endif %}>
+                 data-cap="{{ o.capacity }}">
           <span>🪑 Table {{ o.number }}</span>
           <small class="table-capacity">{{ o.capacity }} seats</small>
           <div class="seat-capacity-field">
@@ -593,14 +598,41 @@
             <button type="button" class="cancel-seat-capacity">Cancel</button>
           </div>
           <div class="seat-capacity-error"></div>
-          {% if o.conflict %}<em>⚠️ {{ o.conflict }}</em>{% endif %}
         </div>
-        {% empty %}
-        <div class="panel-sub">No free tables for this time</div>
         {% endfor %}
+        {% if booking.ui_reserved_options %}
+        <div class="table-group-title reserved">Reserved</div>
+        {% endif %}
+        {% for o in booking.ui_reserved_options %}
+        <div class="tbl-chip is-held {% if o.disabled %}is-disabled{% endif %}" data-table-id="{{ o.id }}" title="{{ o.conflict }}">
+          <input type="checkbox" name="tables" value="{{ o.id }}"
+                 data-cap="{{ o.capacity }}" {% if o.disabled %}disabled{% else %}data-force="1"{% endif %}>
+          <span>🪑 Table {{ o.number }}</span>
+          <small class="table-capacity">{{ o.capacity }} seats</small>
+          <div class="reserved-detail">⚠️ {{ o.conflict }}</div>
+          <div class="seat-capacity-field">
+            <span class="seat-icon">👥</span>
+            <input type="number" min="1" value="{{ o.capacity }}" data-original="{{ o.capacity }}"
+                   data-url="{% url 'dashboard:update_table_capacity' o.id %}"
+                   aria-label="Seats capacity for Table {{ o.number }}">
+          </div>
+          <div class="seat-capacity-actions">
+            <button type="button" class="save-seat-capacity">Save</button>
+            <button type="button" class="cancel-seat-capacity">Cancel</button>
+          </div>
+          <div class="seat-capacity-error"></div>
+        </div>
+        {% endfor %}
+        {% if not booking.ui_options %}
+        <div class="panel-sub">No booking tables are available</div>
+        {% endif %}
       </div>
       {# seat-note tells how many seats are still missing (filled by the script below) #}
       <div class="seat-summary">Selected <span class="sel-seats">0</span> seats · guests {{ booking.guests }} <span class="seat-note"></span></div>
+      <label class="force-row" hidden>
+        <input type="checkbox" name="force" value="1">
+        A selected table is reserved for another active hold. Approve anyway
+      </label>
       <div class="panel-actions">
         <button type="submit" class="btn-approve btn-confirm">✅ Confirm &amp; approve</button>
         <button type="button" class="btn-cancel btn-close-panel">Cancel</button>
@@ -740,7 +772,7 @@
         chip.querySelector('.table-capacity').textContent = result.data.capacity + ' seats';
         const checkbox = chip.querySelector('input[type="checkbox"]');
         checkbox.dataset.cap = result.data.capacity;
-        checkbox.checked = true;
+        if (!checkbox.disabled) checkbox.checked = true;
         setSeatActions(chip, false);
         updatePanel(panel);
       })
@@ -756,11 +788,12 @@
   // ---- open / close the table picker ----
   function updatePanel(panel) {
     const guests = parseInt(panel.dataset.guests, 10) || 0;
-    let seats = 0;
+    let seats = 0, forceNeeded = false;
     panel.querySelectorAll('input[name="tables"]').forEach(function (cb) {
       cb.closest('.tbl-chip').classList.toggle('checked', cb.checked);
       if (cb.checked) {
         seats += parseInt(cb.dataset.cap, 10) || 0;
+        if (cb.dataset.force) forceNeeded = true;
       }
     });
     panel.querySelector('.sel-seats').textContent = seats;
@@ -775,6 +808,9 @@
         : '· enough seats';
     }
     panel.querySelector('.btn-confirm').disabled = short;
+    const force = panel.querySelector('.force-row');
+    force.hidden = !forceNeeded;
+    if (!forceNeeded) force.querySelector('input').checked = false;
 
   }
 
@@ -829,6 +865,12 @@
       if (seats < guests) {
         e.preventDefault();
         alert('Selected seats must cover all guests.');
+        return;
+      }
+      const force = panel.querySelector('input[name="force"]');
+      if (panel.querySelector('input[data-force="1"]:checked') && !force.checked) {
+        e.preventDefault();
+        alert('Tick "Approve anyway" for the reserved table hold.');
         return;
       }
       panel.querySelector('.btn-confirm').disabled = true;   // no double click
