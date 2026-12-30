@@ -15,6 +15,7 @@ urlpatterns = [
     path('tables/add/', views.add_table, name='add_table'),
     path('tables/edit/<int:pk>/', views.edit_table, name='edit_table'),
     path('tables/delete/<int:pk>/', views.delete_table, name='delete_table'),
+    path('tables/<int:pk>/capacity/', views.update_table_capacity, name='update_table_capacity'),
     path('tables/<int:pk>/open/', views.open_table, name='open_table'),
     path('bookings/', views.manage_bookings, name='manage_bookings'),
     path('bookings/<int:pk>/approve/', views.approve_booking, name='approve_booking'),

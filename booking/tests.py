@@ -343,6 +343,33 @@ class TableHoldTests(TestCase):
         with patch('django.utils.timezone.now', return_value=at(19, 30)):
             self.assertIn(self.t4.id, table_status_map())
 
+    def test_approve_panel_shows_inline_capacity_field_and_updates_it(self):
+        booking = self.book(self.alice, at(19, 0), guests=3, table=None, status='pending_approval')
+        self.admin_client()
+
+        page = self.client.get(reverse('dashboard:manage_bookings'))
+        self.assertContains(page, 'seat-capacity-field')
+        self.assertContains(page, f'data-url="{reverse("dashboard:update_table_capacity", args=[self.t4.id])}"')
+        self.assertContains(page, 'This changes the table permanently.')
+
+        response = self.client.post(
+            reverse('dashboard:update_table_capacity', args=[self.t4.id]),
+            {'capacity': 5},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        self.t4.refresh_from_db()
+        self.assertEqual(self.t4.capacity, 5)
+
+        invalid = self.client.post(
+            reverse('dashboard:update_table_capacity', args=[self.t4.id]),
+            {'capacity': 0},
+        )
+        self.assertEqual(invalid.status_code, 400)
+
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, 'pending_approval')
+
     def test_admin_approve_needs_a_table_and_enough_seats(self):
         booking = self.book(self.alice, at(19, 0), guests=8, table=None, status='pending_approval')
         self.admin_client()

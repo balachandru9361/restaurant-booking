@@ -1578,6 +1578,45 @@ def edit_table(request, pk):
 
 @admin_required
 @require_POST
+def update_table_capacity(request, pk):
+    table = get_object_or_404(Table, pk=pk)
+    try:
+        capacity = int(request.POST.get('capacity', ''))
+    except (TypeError, ValueError):
+        return JsonResponse({'ok': False, 'error': 'Enter a valid seat capacity.'}, status=400)
+
+    if capacity < 1:
+        return JsonResponse({'ok': False, 'error': 'Capacity must be at least 1 seat.'}, status=400)
+
+    used = table.capacity - table_available_seats(table)
+    reserved = (
+        TableBooking.objects
+        .filter(
+            Q(table=table) | Q(extra_tables=table),
+            status__in=['pending_payment', 'pending_approval', 'confirmed'],
+            released=False,
+        )
+        .distinct()
+        .aggregate(total=Sum('guests'))['total'] or 0
+    )
+    used = max(used, reserved)
+    if capacity < used:
+        return JsonResponse({
+            'ok': False,
+            'error': f'Table {table.number} already has {used} seat(s) occupied or reserved.',
+        }, status=400)
+
+    table.capacity = capacity
+    table.save(update_fields=['capacity'])
+    return JsonResponse({
+        'ok': True,
+        'table_id': table.id,
+        'capacity': table.capacity,
+    })
+
+
+@admin_required
+@require_POST
 def delete_table(request, pk):
     """POST only. A table that is still held by an approved booking (not opened yet),
     one that a pending booking of today / a later day has chosen, or one held by a running
