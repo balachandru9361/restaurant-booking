@@ -331,6 +331,29 @@ class TableHoldTests(TestCase):
         resp = self.client.get(reverse('dashboard:manage_bookings'))
         self.assertContains(resp, 'at least')
 
+    def test_manage_bookings_hides_busy_tables_and_does_not_select_any_table(self):
+        held = self.book(self.alice, at(18, 0), guests=3, table=self.t4, status='confirmed')
+        pending = self.book(self.bob, at(19, 0), guests=3, table=None, status='pending_approval')
+        self.admin_client()
+
+        resp = self.client.get(reverse('dashboard:manage_bookings'))
+        page_booking = next(b for b in resp.context['bookings'] if b.pk == pending.pk)
+        self.assertEqual([table['id'] for table in page_booking.ui_options], [self.t6.id])
+        self.assertEqual(page_booking.ui_hidden_table_count, 1)
+        self.assertFalse(any(table['selected'] for table in page_booking.ui_options))
+        self.assertContains(resp, '1 held or reserved table hidden.')
+
+    def test_manage_bookings_shows_no_free_tables_message(self):
+        self.book(self.alice, at(18, 0), guests=3, table=self.t4, status='confirmed')
+        self.book(self.bob, at(18, 30), guests=3, table=self.t6, status='confirmed')
+        pending = self.book(self.alice, at(19, 0), guests=3, table=None, status='pending_approval')
+        self.admin_client()
+
+        resp = self.client.get(reverse('dashboard:manage_bookings'))
+        page_booking = next(b for b in resp.context['bookings'] if b.pk == pending.pk)
+        self.assertEqual(page_booking.ui_options, [])
+        self.assertContains(resp, 'No free tables for this time')
+
     def test_admin_approve_assigns_chosen_table(self):
         booking = self.book(self.alice, at(19, 0), guests=3, table=None, status='pending_approval')
         self.admin_client()

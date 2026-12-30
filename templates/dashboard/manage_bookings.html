@@ -568,9 +568,12 @@
       {# The rule is only about SEATS (no fixed "6 seats per table" text). #}
       <div class="panel-sub">
         {{ booking.guests }} guest{{ booking.guests|pluralize }} · the chosen tables must have at least {{ booking.guests }} seats in total.
-        The ticked tables are a suggestion, you can change them.
+        Select one or more free tables manually.
       </div>
       <div class="capacity-permanent-note">This changes the table permanently.</div>
+      {% if booking.ui_hidden_table_count %}
+      <div class="panel-sub">{{ booking.ui_hidden_table_count }} held or reserved table{{ booking.ui_hidden_table_count|pluralize }} hidden.</div>
+      {% endif %}
       <div class="table-grid">
         {% for o in booking.ui_options %}
         <div class="tbl-chip {% if o.conflict %}is-held{% endif %}" data-table-id="{{ o.id }}" {% if o.conflict %}title="{{ o.conflict }}"{% endif %}>
@@ -593,16 +596,11 @@
           {% if o.conflict %}<em>⚠️ {{ o.conflict }}</em>{% endif %}
         </div>
         {% empty %}
-        <div class="panel-sub">No tables added yet. Add tables first in Manage Tables.</div>
+        <div class="panel-sub">No free tables for this time</div>
         {% endfor %}
       </div>
       {# seat-note tells how many seats are still missing (filled by the script below) #}
       <div class="seat-summary">Selected <span class="sel-seats">0</span> seats · guests {{ booking.guests }} <span class="seat-note"></span></div>
-      {# the conflict can be a table still held OR a table reserved for a later booking #}
-      <label class="force-row" hidden>
-        <input type="checkbox" name="force" value="1">
-        A chosen table is still held or reserved for another booking. Approve anyway
-      </label>
       <div class="panel-actions">
         <button type="submit" class="btn-approve btn-confirm">✅ Confirm &amp; approve</button>
         <button type="button" class="btn-cancel btn-close-panel">Cancel</button>
@@ -740,7 +738,9 @@
         input.dataset.original = result.data.capacity;
         input.value = result.data.capacity;
         chip.querySelector('.table-capacity').textContent = result.data.capacity + ' seats';
-        chip.querySelector('input[type="checkbox"]').dataset.cap = result.data.capacity;
+        const checkbox = chip.querySelector('input[type="checkbox"]');
+        checkbox.dataset.cap = result.data.capacity;
+        checkbox.checked = true;
         setSeatActions(chip, false);
         updatePanel(panel);
       })
@@ -756,12 +756,11 @@
   // ---- open / close the table picker ----
   function updatePanel(panel) {
     const guests = parseInt(panel.dataset.guests, 10) || 0;
-    let seats = 0, held = false;
+    let seats = 0;
     panel.querySelectorAll('input[name="tables"]').forEach(function (cb) {
       cb.closest('.tbl-chip').classList.toggle('checked', cb.checked);
       if (cb.checked) {
         seats += parseInt(cb.dataset.cap, 10) || 0;
-        if (cb.dataset.held) held = true;
       }
     });
     panel.querySelector('.sel-seats').textContent = seats;
@@ -777,10 +776,6 @@
     }
     panel.querySelector('.btn-confirm').disabled = short;
 
-    // the "approve anyway" box only appears when a held / reserved table is ticked
-    const force = panel.querySelector('.force-row');
-    force.hidden = !held;
-    if (!held) force.querySelector('input').checked = false;
   }
 
   document.querySelectorAll('.approve-panel').forEach(function (panel) {
@@ -826,11 +821,14 @@
 
     panel.addEventListener('change', function () { updatePanel(panel); });
     panel.addEventListener('submit', function (e) {
-      const held = panel.querySelector('input[data-held="1"]:checked');
-      const force = panel.querySelector('input[name="force"]');
-      if (held && !force.checked) {
+      const seats = [...panel.querySelectorAll('input[name="tables"]:checked')]
+        .reduce(function (sum, checkbox) {
+          return sum + (parseInt(checkbox.dataset.cap, 10) || 0);
+        }, 0);
+      const guests = parseInt(panel.dataset.guests, 10) || 0;
+      if (seats < guests) {
         e.preventDefault();
-        alert('A chosen table is still held or reserved for another booking. Tick "Approve anyway" or choose another table.');
+        alert('Selected seats must cover all guests.');
         return;
       }
       panel.querySelector('.btn-confirm').disabled = true;   // no double click

@@ -546,17 +546,15 @@ def manage_bookings(request):
         # Paid bookings awaiting review: build the table choices for approval.
         if b.status == 'pending_approval':
             conflicts = _slot_conflicts(b)
-            if b.ui_tables:
-                suggested = {t.id for t in b.ui_tables}      # tables chosen before (old bookings)
-            else:
-                suggested = set(_suggest_table_ids(b.guests, conflicts, tables_by_capacity))
+            free_tables = [t for t in tables_by_number if t.id not in conflicts]
+            b.ui_hidden_table_count = len(tables_by_number) - len(free_tables)
             b.ui_options = [{
                 'id': t.id,
                 'number': t.number,
                 'capacity': t.capacity,
-                'conflict': conflicts.get(t.id, ''),
-                'selected': t.id in suggested,
-            } for t in tables_by_number]
+                'conflict': '',
+                'selected': False,
+            } for t in free_tables]
             b.ui_tables_needed = tables_needed(b.guests)
     page_obj.object_list = bookings
 
