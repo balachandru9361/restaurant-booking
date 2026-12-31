@@ -39,7 +39,6 @@ from booking.availability import (
     release_table, table_status_map, upcoming_status_map, walkin_free_seats,
     table_available_seats, walkin_blocked_table_ids,
 )
-from payments.gateway import refund as refund_booking_payment
 from orders.models import Order, OrderItem, Coupon
 from orders.services import process_order_refund, release_cancelled_order_seats
 
@@ -215,7 +214,7 @@ def admin_dashboard(request):
         'latest_booking_id': TableBooking.objects.order_by('-id').values_list('id', flat=True).first() or 0,
         'pending_approval_ids': list(TableBooking.objects.filter(
             status='pending_approval',
-            payment_status='paid',
+            payment_status__in=('submitted', 'paid'),
         ).values_list('id', flat=True)),
     }
     return render(request, 'dashboard/admin_home.html', context)
@@ -470,7 +469,7 @@ def manage_bookings(request):
 
     status = request.GET.get('status', '').strip()
     if status == 'paid_pending':
-        qs = qs.filter(status='pending_approval', payment_status='paid')
+        qs = qs.filter(status='pending_approval', payment_status__in=('submitted', 'paid'))
     elif status:
         qs = qs.filter(status=status)
 
@@ -492,7 +491,7 @@ def manage_bookings(request):
         'pending_payment': by_status.get('pending_payment', 0),
         'pending_approval': by_status.get('pending_approval', 0),
         'paid_pending': TableBooking.objects.filter(
-            status='pending_approval', payment_status='paid',
+            status='pending_approval', payment_status__in=('submitted', 'paid'),
         ).count(),
         'confirmed': by_status.get('confirmed', 0),
         'rejected': by_status.get('rejected', 0),
@@ -588,7 +587,7 @@ def manage_bookings(request):
         'latest_booking_id': TableBooking.objects.order_by('-id').values_list('id', flat=True).first() or 0,
         'pending_approval_ids': list(TableBooking.objects.filter(
             status='pending_approval',
-            payment_status='paid',
+            payment_status__in=('submitted', 'paid'),
         ).values_list('id', flat=True)),
     })
 
@@ -3101,7 +3100,7 @@ def booking_poll(request):
         .filter(
             id__gt=since_id,
             status='pending_approval',
-            payment_status='paid',
+            payment_status__in=('submitted', 'paid'),
         )
         .order_by('id')
     )
@@ -3109,7 +3108,7 @@ def booking_poll(request):
         'count': TableBooking.objects.count(),
         'pending_approval_count': TableBooking.objects.filter(
             status='pending_approval',
-            payment_status='paid',
+            payment_status__in=('submitted', 'paid'),
         ).count(),
         'bookings': [
             {
@@ -3252,9 +3251,17 @@ def approve_booking(request, pk):
         if booking.status != 'pending_approval':
             messages.error(request, f'Booking #{booking.pk} is already {booking.status}.')
             return redirect('dashboard:manage_bookings')
-        if booking.amount_total > 0 and booking.payment_status != 'paid':
-            messages.error(request, f'Booking #{booking.pk} has not completed payment.')
+        if request.POST.get('payment_received') != '1':
+            messages.error(request, f'Booking #{booking.pk}: tick Payment received before approving.')
             return redirect('dashboard:manage_bookings')
+        if booking.amount_total > 0 and booking.payment_status not in ('submitted', 'paid'):
+            messages.error(request, f'Booking #{booking.pk} payment has not been submitted.')
+            return redirect('dashboard:manage_bookings')
+
+        if booking.payment_status == 'submitted':
+            booking.payment_status = 'paid'
+            booking.amount_paid = booking.amount_advance
+            booking.paid_at = timezone.now()
 
         if ids:
             tables = list(Table.objects.filter(id__in=ids).order_by('number'))
@@ -3306,7 +3313,10 @@ def approve_booking(request, pk):
         booking.table = tables[0]
         booking.status = 'confirmed'
         booking.decided_at = timezone.now()
-        booking.save(update_fields=['status', 'table', 'decided_at'])
+        approval_fields = ['status', 'table', 'decided_at']
+        if booking.payment_status == 'paid' and booking.paid_at:
+            approval_fields += ['payment_status', 'amount_paid', 'paid_at']
+        booking.save(update_fields=approval_fields)
         booking.extra_tables.set(tables[1:])
 
     _email_booking(
@@ -3336,27 +3346,16 @@ def reject_booking(request, pk):
             messages.error(request, f'Booking #{booking.pk} is already {booking.status}.')
             return redirect('dashboard:manage_bookings')
 
-        refund_result = None
-        if booking.payment_status == 'paid':
-            try:
-                refund_result = refund_booking_payment(booking)
-            except NotImplementedError as exc:
-                messages.error(request, str(exc))
-                return redirect('dashboard:manage_bookings')
-            if refund_result.get('status') != 'refunded':
-                messages.error(request, f'Could not refund booking #{booking.pk}; it remains awaiting review.')
-                return redirect('dashboard:manage_bookings')
-            now = timezone.now()
-            booking.payment_status = 'refunded'
-            booking.refund_ref = refund_result.get('ref', '')
-            booking.refunded_at = now
+        refund_pending = booking.payment_status in ('submitted', 'paid')
+        if refund_pending:
+            booking.payment_status = 'refund_pending'
 
         booking.status = 'rejected'
         booking.decided_at = timezone.now()
         booking.reject_reason = reason
         fields = ['status', 'decided_at', 'reject_reason']
-        if refund_result is not None:
-            fields += ['payment_status', 'refund_ref', 'refunded_at']
+        if refund_pending:
+            fields.append('payment_status')
         booking.save(update_fields=fields)
 
     _email_booking(
@@ -3366,18 +3365,18 @@ def reject_booking(request, pk):
         f"Sorry, we could not accept your table booking.\n"
         + (f"Reason: {reason}\n" if reason else "")
         + (
-            f"\nYour booking fee of Rs {booking.amount_paid:.0f} has been refunded. "
-            f"Refund ID: {booking.refund_ref}\n"
-            if booking.payment_status == 'refunded' else ""
+            f"\nThe full booking fee of Rs {booking.amount_advance:.0f} will be refunded. "
+            f"Your booking is marked Refund pending.\n"
+            if refund_pending else ""
         )
         + f"\n{_booking_details_text(booking)}\n\n"
         f"Please try another time. We are sorry for the trouble.\n\n"
         f"Chandru Restaurant",
     )
-    if booking.payment_status == 'refunded':
+    if booking.payment_status == 'refund_pending':
         messages.success(
             request,
-            f'Booking rejected and Rs {booking.amount_paid:.0f} refunded',
+            f'Booking rejected. Rs {booking.amount_advance:.0f} refund pending.',
         )
     else:
         messages.success(request, f'Booking #{booking.pk} rejected.')

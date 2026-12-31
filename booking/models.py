@@ -372,7 +372,9 @@ class TableBooking(models.Model):
     ]
     PAYMENT_STATUS_CHOICES = [
         ('unpaid', 'Unpaid'),
+        ('submitted', 'Payment submitted, awaiting verification'),
         ('paid', 'Paid'),
+        ('refund_pending', 'Refund pending'),
         ('refunded', 'Refunded'),
     ]
 
@@ -405,12 +407,14 @@ class TableBooking(models.Model):
     amount_advance = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     payment_status = models.CharField(
-        max_length=12, choices=PAYMENT_STATUS_CHOICES, default='unpaid', db_index=True,
+        max_length=20, choices=PAYMENT_STATUS_CHOICES, default='unpaid', db_index=True,
     )
     payment_ref = models.CharField(max_length=100, blank=True)
+    payment_submitted_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     refund_ref = models.CharField(max_length=100, blank=True)
     refunded_at = models.DateTimeField(null=True, blank=True)
+    admin_reminder_sent = models.BooleanField(default=False)
     reject_reason = models.TextField(blank=True)
 
     # Admin approval

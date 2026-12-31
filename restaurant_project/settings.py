@@ -54,7 +54,7 @@ RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '')
 RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '')
 
 # Flat table booking fee, charged once per booking.
-BOOKING_FEE = 250
+BOOKING_FEE = 200
 PAYMENT_MODE = os.environ.get('PAYMENT_MODE', 'mock').lower()
 
 

@@ -184,7 +184,7 @@
         <p class="bs-sub">Wonderful news, {{ booking.name }}! Your booking is confirmed and your table is ready for you. Sit back, we will have everything ready.</p>
       {% elif booking.status == 'rejected' %}
         <h1 class="bs-title">Booking Not Accepted</h1>
-        <p class="bs-sub">Sorry {{ booking.name }}, we could not accept this request.{% if booking.payment_status == 'refunded' %} Your booking fee of Rs {{ booking.amount_paid|floatformat:0 }} has been refunded.{% endif %}</p>
+        <p class="bs-sub">Sorry {{ booking.name }}, we could not accept this request.{% if booking.payment_status == 'refund_pending' %} The full booking fee of Rs {{ booking.amount_advance|floatformat:0 }} will be refunded.{% endif %}</p>
         {% if booking.reject_reason %}<div class="bs-reason"><b>Reason:</b> {{ booking.reject_reason }}</div>{% endif %}
         {% if booking.refund_ref %}<div class="bs-reason">Rs {{ booking.amount_paid|floatformat:0 }} refunded instantly. Refund ID: {{ booking.refund_ref }}</div>{% endif %}
       {% elif booking.status == 'expired' %}
@@ -194,8 +194,8 @@
         <h1 class="bs-title">Complete Your Booking Fee Payment</h1>
         <p class="bs-sub">Your booking is reserved for payment. Pay the booking fee within 15 minutes to send it for admin review.</p>
       {% elif booking.status == 'pending_approval' %}
-        <h1 class="bs-title">Payment received, waiting for admin approval</h1>
-        <p class="bs-sub">Thanks {{ booking.name }}! The restaurant has received your booking fee and is reviewing your request.</p>
+        <h1 class="bs-title">Payment submitted, awaiting verification</h1>
+         <p class="bs-sub">Payment submitted, awaiting verification. Thanks {{ booking.name }}! The restaurant is reviewing your request.</p>
       {% else %}
         <h1 class="bs-title">Booking Cancelled</h1>
         <p class="bs-sub">This booking is closed.</p>
@@ -238,7 +238,13 @@
           <div class="bs-cbox"><b id="cdMins">0</b><span>Mins</span></div>
           <div class="bs-cbox"><b id="cdSecs">0</b><span>Secs</span></div>
         </div>
-        {% if booking.status == 'pending_payment' %}<div class="bs-count-note">Pay within 15 minutes to submit your booking.</div>{% elif booking.status == 'pending_approval' %}<div class="bs-count-note">Payment received, awaiting admin review.</div>{% endif %}
+        {% if booking.status == 'pending_payment' %}<div class="bs-count-note">Pay within 15 minutes to submit your booking.</div>{% elif booking.status == 'pending_approval' %}        <div class="bs-count-note">
+          Admin confirmation countdown: <b id="adminTimer">05:00</b>
+        </div>
+        <div class="bs-count-note">We will confirm within 5 minutes. You can close this page and check the status in My Bookings.</div>
+        <div class="bs-actions" id="callRestaurantAction" hidden style="margin-top:12px">
+          <a class="bs-btn main" href="tel:+919361941312">📞 Call Restaurant</a>
+        </div>{% endif %}
       </div>
       {% endif %}
     </div>
@@ -336,7 +342,7 @@
       </div>
 
       {% if booking.status == 'pending_approval' %}
-        <div class="bs-live"><i></i>Payment received, waiting for admin approval. This page updates automatically.</div>
+        <div class="bs-live"><i></i>Payment submitted, awaiting verification. This page updates automatically.</div>
       {% elif booking.status == 'pending_payment' %}
         <div class="bs-live"><i></i>Complete payment to submit your booking request.</div>
       {% endif %}
@@ -361,6 +367,7 @@
   var root = document.getElementById('bsRoot');
   if (!root) return;
   var status = root.dataset.status;
+  var approvalSecondsLeft = {{ approval_seconds_left|default:0 }};
   var when = new Date(root.dataset.date + 'T' + root.dataset.time + ':00');
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -434,6 +441,23 @@
   }
   if (document.getElementById('cdDays')) { tick(); setInterval(tick, 1000); }
 
+  var approvalTimer = document.getElementById('adminTimer');
+  function tickApproval() {
+    if (!approvalTimer) return;
+    approvalSecondsLeft = Math.max(0, approvalSecondsLeft - 1);
+    var m = Math.floor(approvalSecondsLeft / 60);
+    var s = approvalSecondsLeft % 60;
+    approvalTimer.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    if (approvalSecondsLeft <= 0) {
+      var callAction = document.getElementById('callRestaurantAction');
+      if (callAction) callAction.hidden = false;
+    }
+  }
+  if (approvalTimer) {
+    tickApproval();
+    setInterval(tickApproval, 1000);
+  }
+
   // ---------- Confetti (only when approved) ----------
   function confetti() {
     var c = document.getElementById('bsConfetti');
@@ -501,13 +525,15 @@
   // so when the admin changes the status or the table(s), this page updates by itself.
   if (status === 'pending_payment' || status === 'pending_approval' || status === 'confirmed') {
     setInterval(function () {
-      fetch(window.location.href, { cache: 'no-store', credentials: 'same-origin' })
-        .then(function (r) { return r.text(); })
-        .then(function (html) {
-          var doc = new DOMParser().parseFromString(html, 'text/html');
-          var fresh = doc.getElementById('bsRoot');
-          if (fresh && (fresh.dataset.status !== status || fresh.dataset.tables !== root.dataset.tables)) {
+      fetch("{% url 'booking_status_json' booking.pk %}", { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (fresh) {
+          if (fresh.status !== status || fresh.tables !== root.dataset.tables) {
             window.location.reload();
+          }
+          if (fresh.call_restaurant) {
+            var callAction = document.getElementById('callRestaurantAction');
+            if (callAction) callAction.hidden = false;
           }
         })
         .catch(function () {});

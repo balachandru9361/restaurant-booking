@@ -18,6 +18,7 @@ class Notification(models.Model):
         ('stock', 'Kitchen stock update'),
         ('stock_in', 'Store stock update'),        # used by update_grocery in dashboard/views.py
         ('stock_out', 'Out of stock alert'),
+        ('booking_delay', 'Booking approval delayed'),
     ]
 
     kind = models.CharField(max_length=20, choices=KIND_CHOICES, default='served')
