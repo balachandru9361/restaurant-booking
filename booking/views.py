@@ -14,7 +14,6 @@ from django.views.decorators.http import require_POST
 from .forms import TableBookingForm, SEATS_PER_TABLE, MAX_GUESTS, tables_needed
 from .models import TableBooking, Table
 from .availability import busy_table_ids_for_slot, free_tables_for_slot
-from dashboard.models import Notification
 from payments.gateway import create_payment, refund as refund_booking_payment, verify_payment
 
 logger = logging.getLogger(__name__)
@@ -22,7 +21,6 @@ logger = logging.getLogger(__name__)
 # Bookings in these states no longer hold a table.
 INACTIVE_STATUSES = ('rejected', 'expired', 'cancelled')
 PAYMENT_HOLD_MINUTES = 15
-ADMIN_APPROVAL_MINUTES = 5
 
 
 def _parse_slot(date_str, time_str):
@@ -60,28 +58,6 @@ def _enough_free_seats(free_tables, guests):
 
 def _booking_fee():
     return Decimal(str(settings.BOOKING_FEE)).quantize(Decimal('0.01'))
-
-
-def _send_admin_delay_reminder(booking):
-    """Create the delayed-admin notification once, using a server-side lock."""
-    if (
-        booking.status != 'pending_approval'
-        or not booking.payment_submitted_at
-        or timezone.now() < booking.payment_submitted_at + timedelta(minutes=ADMIN_APPROVAL_MINUTES)
-        or booking.admin_reminder_sent
-    ):
-        return False
-
-    Notification.objects.create(
-        kind='booking_delay',
-        message=(
-            f'Booking #{booking.pk} is still awaiting admin approval '
-            f'after {ADMIN_APPROVAL_MINUTES} minutes.'
-        )[:255],
-    )
-    booking.admin_reminder_sent = True
-    booking.save(update_fields=['admin_reminder_sent'])
-    return True
 
 
 def _booking_form_context(form):
@@ -214,8 +190,8 @@ def booking_payment_confirm(request, booking_id):
             pk=booking_id,
             user=request.user,
         )
-        if booking.payment_status in ('submitted', 'paid') and booking.status == 'pending_approval':
-            messages.info(request, 'Payment is submitted and awaiting verification and admin approval.')
+        if booking.payment_status == 'paid' and booking.status == 'pending_approval':
+            messages.info(request, 'Payment is already received and is awaiting admin approval.')
             return redirect('booking_status', booking_id=booking.pk)
         if booking.status != 'pending_payment' or booking.payment_status != 'unpaid':
             messages.error(request, 'This booking is no longer waiting for payment.')
@@ -229,15 +205,15 @@ def booking_payment_confirm(request, booking_id):
             messages.error(request, 'We could not verify this payment. Please try again.')
             return redirect('booking_payment', booking_id=booking.pk)
 
-        now = timezone.now()
-        booking.payment_status = 'submitted'
-        booking.payment_submitted_at = now
+        booking.payment_status = 'paid'
+        booking.amount_paid = booking.amount_advance
+        booking.paid_at = timezone.now()
         booking.status = 'pending_approval'
         booking.save(update_fields=[
-            'payment_status', 'payment_submitted_at', 'status',
+            'payment_status', 'amount_paid', 'paid_at', 'status',
         ])
 
-    messages.success(request, 'Payment submitted, awaiting verification.')
+    messages.success(request, 'Payment received, waiting for admin approval.')
     return redirect('booking_status', booking_id=booking.pk)
 
 
@@ -252,51 +228,7 @@ def booking_status(request, booking_id):
         ):
             booking.status = 'expired'
             booking.save(update_fields=['status'])
-        _send_admin_delay_reminder(booking)
-    approval_seconds_left = 0
-    if booking.payment_submitted_at:
-        approval_seconds_left = max(
-            int((
-                booking.payment_submitted_at
-                + timedelta(minutes=ADMIN_APPROVAL_MINUTES)
-                - timezone.now()
-            ).total_seconds()),
-            0,
-        )
-    return render(request, 'booking/booking_success.html', {
-        'booking': booking,
-        'approval_seconds_left': approval_seconds_left,
-    })
-
-
-@login_required
-def booking_status_json(request, booking_id):
-    with transaction.atomic():
-        booking = get_object_or_404(
-            TableBooking.objects.select_for_update(), pk=booking_id, user=request.user,
-        )
-        _send_admin_delay_reminder(booking)
-
-    now = timezone.now()
-    approval_seconds_left = 0
-    if booking.payment_submitted_at:
-        approval_seconds_left = max(
-            int((
-                booking.payment_submitted_at
-                + timedelta(minutes=ADMIN_APPROVAL_MINUTES)
-                - now
-            ).total_seconds()),
-            0,
-        )
-    return JsonResponse({
-        'status': booking.status,
-        'payment_status': booking.payment_status,
-        'payment_status_display': booking.get_payment_status_display(),
-        'tables': booking.table_numbers,
-        'approval_seconds_left': approval_seconds_left,
-        'call_restaurant': approval_seconds_left == 0
-            and booking.status == 'pending_approval',
-    })
+    return render(request, 'booking/booking_success.html', {'booking': booking})
 
 
 @login_required

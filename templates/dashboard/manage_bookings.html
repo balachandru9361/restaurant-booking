@@ -517,7 +517,7 @@
           <span>📝 Has notes</span>
         {% endif %}
         <span class="hold-badge {% if booking.payment_status == 'paid' %}opened{% elif booking.payment_status == 'refunded' %}rejected{% else %}notable{% endif %}">
-          {% if booking.payment_status == 'paid' %}Paid ₹{{ booking.amount_paid|inr }}{% elif booking.payment_status == 'submitted' %}Payment submitted, awaiting verification{% elif booking.payment_status == 'refund_pending' %}Refund pending ₹{{ booking.amount_advance|inr }}{% elif booking.payment_status == 'refunded' %}Refunded ₹{{ booking.amount_paid|inr }}{% else %}Payment: {{ booking.get_payment_status_display }}{% endif %}
+          {% if booking.payment_status == 'paid' %}Paid ₹{{ booking.amount_paid|inr }}{% elif booking.payment_status == 'refunded' %}Refunded ₹{{ booking.amount_paid|inr }}{% else %}Payment: {{ booking.get_payment_status_display }}{% endif %}
         </span>
       </div>
       {# Time since the booked time while the table is still held. Hidden until the booked time arrives. #}
@@ -629,10 +629,6 @@
       </div>
       {# seat-note tells how many seats are still missing (filled by the script below) #}
       <div class="seat-summary">Selected <span class="sel-seats">0</span> seats · guests {{ booking.guests }} <span class="seat-note"></span></div>
-      <label class="force-row" style="display:flex">
-        <input type="checkbox" name="payment_received" value="1" required>
-        Payment received
-      </label>
       <label class="force-row" hidden>
         <input type="checkbox" name="force" value="1">
         A selected table is reserved for another active hold. Approve anyway

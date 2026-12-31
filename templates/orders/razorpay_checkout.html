@@ -189,7 +189,7 @@ html.payment-loading .pay-page { visibility:hidden; }
                 <div class="pay-footer">
                     <button type="submit" class="pay-btn" id="payBtn">
                         <span class="spinner"></span>
-                        <span id="payBtnLabel">{% if booking %}Submit payment for verification{% else %}Pay ₹{{ checkout_amount|inr }}{% endif %}</span>
+                        <span id="payBtnLabel">{% if booking %}I've completed the payment{% else %}Pay ₹{{ checkout_amount|inr }}{% endif %}</span>
                     </button>
                     {% if payment_mode == 'mock' %}<div class="powered-row">This is a mock checkout for demo purposes — no real payment is processed</div>{% endif %}
                 </div>
@@ -202,9 +202,9 @@ html.payment-loading .pay-page { visibility:hidden; }
 <div class="success-overlay" id="successOverlay">
     <div class="success-card">
         <div class="success-badge">✓</div>
-        <h3 id="successTitle">{% if booking %}Payment Submitted{% else %}Payment Successful{% endif %}</h3>
+        <h3 id="successTitle">Payment Successful</h3>
         <div class="success-amt" id="successAmt">₹{{ checkout_amount|inr }}</div>
-        <p class="success-order">{% if booking %}Booking #{{ booking.id }} is awaiting payment verification and admin approval{% else %}Order #{{ order.id }} is sent to the restaurant for approval 👨‍🍳{% endif %}</p>
+        <p class="success-order">{% if booking %}Booking #{{ booking.id }} is waiting for admin approval{% else %}Order #{{ order.id }} is sent to the restaurant for approval 👨‍🍳{% endif %}</p>
         <p id="successSub">Redirecting to your booking...</p>
     </div>
 </div>
