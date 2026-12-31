@@ -228,7 +228,20 @@ def booking_status(request, booking_id):
         ):
             booking.status = 'expired'
             booking.save(update_fields=['status'])
-    return render(request, 'booking/booking_success.html', {'booking': booking})
+
+    approval_seconds_left = 0
+    if booking.status == 'pending_approval' and booking.paid_at:
+        approval_seconds_left = max(
+            int((
+                booking.paid_at + timedelta(minutes=3) - timezone.now()
+            ).total_seconds()),
+            0,
+        )
+
+    return render(request, 'booking/booking_success.html', {
+        'booking': booking,
+        'approval_seconds_left': approval_seconds_left,
+    })
 
 
 @login_required

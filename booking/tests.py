@@ -74,8 +74,8 @@ class TableHoldTests(TestCase):
         booking = TableBooking.objects.get()
         self.assertIsNone(booking.table)                  # the admin chooses the table
         self.assertEqual(booking.status, 'pending_payment')
-        self.assertEqual(booking.amount_total, Decimal('250.00'))
-        self.assertEqual(booking.amount_advance, Decimal('250.00'))
+        self.assertEqual(booking.amount_total, Decimal('200.00'))
+        self.assertEqual(booking.amount_advance, Decimal('200.00'))
         self.assertEqual(booking.payment_ref, f'MOCK-{booking.pk}')
         self.assertRedirects(resp, reverse('booking_payment', args=[booking.pk]), fetch_redirect_response=False)
         # a pending request holds nothing
@@ -86,7 +86,7 @@ class TableHoldTests(TestCase):
         self.client.force_login(self.alice)
         response = self.client.get(reverse('book_table'))
         self.assertContains(response, 'Booking fee')
-        self.assertContains(response, 'Pay ₹250.00 &amp; Request Booking')
+        self.assertContains(response, 'Pay ₹200.00 &amp; Request Booking')
         self.assertNotContains(response, 'Total estimate')
         self.assertNotContains(response, 'Balance at restaurant')
 
@@ -121,7 +121,7 @@ class TableHoldTests(TestCase):
         checkout = self.client.get(reverse('booking_payment', args=[booking.pk]))
         self.assertContains(checkout, 'Table Booking - 2 guests')
         self.assertContains(checkout, 'Booking fee')
-        self.assertContains(checkout, '₹250.00')
+        self.assertContains(checkout, '₹200.00')
         self.assertContains(checkout, 'Open any UPI app')
         self.assertContains(checkout, 'id="pane-qr"')
         self.assertNotContains(checkout, 'Card Number')
@@ -136,8 +136,11 @@ class TableHoldTests(TestCase):
         self.client.post(reverse('booking_payment_confirm', args=[booking.pk]))
         status = self.client.get(reverse('booking_status', args=[booking.pk]))
         self.assertContains(status, 'Payment received, waiting for admin approval')
+        self.assertContains(status, 'Waiting for admin approval')
+        self.assertContains(status, 'id="approvalTimerValue"')
+        self.assertContains(status, '03:00')
         self.assertContains(status, 'Booking fee paid')
-        self.assertContains(status, '₹250.00')
+        self.assertContains(status, '₹200.00')
         self.assertNotContains(status, 'Balance at restaurant')
 
     def test_expire_bookings_command_expires_unpaid_and_refunds_overdue_once(self):

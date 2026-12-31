@@ -47,6 +47,11 @@
     background: linear-gradient(90deg, #fff 20%, var(--a2) 50%, #fff 80%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
     animation: bsFadeUp .7s .2s ease both, bsShine 5s linear infinite; }
   .bs-sub { color: #b6c2d9; font-size: 15.5px; max-width: 520px; margin: 0 auto; line-height: 1.6; animation: bsFadeUp .7s .3s ease both; }
+  .bs-approval-timer { margin: 16px auto 0; padding: 14px 18px; max-width: 420px; border: 2px solid #fcd34d; border-radius: 18px; background: #fff7d6; color: #111827; box-shadow: 0 10px 28px rgba(0,0,0,.22); }
+  .bs-approval-timer-label { display: block; font-size: 14px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; color: #92400e; }
+  .bs-approval-timer-time { display: block; margin-top: 2px; font-size: clamp(52px, 14vw, 78px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 2px; color: #111827; }
+  .bs-approval-expired { margin: 16px auto 0; max-width: 520px; padding: 14px 18px; border: 2px solid #fcd34d; border-radius: 18px; background: #fff7d6; color: #111827; font-size: 16px; font-weight: 800; line-height: 1.45; }
+  .bs-approval-expired a { color: #92400e; text-decoration: underline; white-space: nowrap; }
   .bs-reason { margin: 16px auto 0; max-width: 520px; background: rgba(239,68,68,.14); color: #fecaca; border: 1px solid rgba(239,68,68,.4); border-radius: 14px; padding: 12px 16px; font-size: 14.5px; text-align: left; }
 
   /* steps */
@@ -195,6 +200,14 @@
         <p class="bs-sub">Your booking is reserved for payment. Pay the booking fee within 15 minutes to send it for admin review.</p>
       {% elif booking.status == 'pending_approval' %}
         <h1 class="bs-title">Payment received, waiting for admin approval</h1>
+        <div class="bs-approval-timer" id="approvalTimer" {% if approval_seconds_left <= 0 %}hidden{% endif %}>
+          <span class="bs-approval-timer-label">Waiting for admin approval</span>
+          <span class="bs-approval-timer-time" id="approvalTimerValue">03:00</span>
+        </div>
+        <div class="bs-approval-expired" id="approvalTimerExpired" {% if approval_seconds_left > 0 %}hidden{% endif %}>
+          Admin is taking a little longer. Your payment is safe. Please wait or call the restaurant.
+          <a href="tel:+919361941312">+91 93619 41312</a>
+        </div>
         <p class="bs-sub">Thanks {{ booking.name }}! The restaurant has received your booking fee and is reviewing your request.</p>
       {% else %}
         <h1 class="bs-title">Booking Cancelled</h1>
@@ -361,6 +374,7 @@
   var root = document.getElementById('bsRoot');
   if (!root) return;
   var status = root.dataset.status;
+  var approvalSecondsLeft = {{ approval_seconds_left|default:0 }};
   var when = new Date(root.dataset.date + 'T' + root.dataset.time + ':00');
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -433,6 +447,28 @@
     for (var id in map) { var e2 = document.getElementById(id); if (e2) e2.textContent = String(map[id]).padStart(2, '0'); }
   }
   if (document.getElementById('cdDays')) { tick(); setInterval(tick, 1000); }
+
+  var approvalTimer = document.getElementById('approvalTimer');
+  var approvalTimerValue = document.getElementById('approvalTimerValue');
+  var approvalTimerExpired = document.getElementById('approvalTimerExpired');
+  function renderApprovalTimer() {
+    if (!approvalTimer || !approvalTimerValue) return;
+    var minutes = Math.floor(approvalSecondsLeft / 60);
+    var seconds = approvalSecondsLeft % 60;
+    approvalTimerValue.textContent =
+      String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
+    if (approvalSecondsLeft <= 0) {
+      approvalTimer.hidden = true;
+      if (approvalTimerExpired) approvalTimerExpired.hidden = false;
+    }
+  }
+  if (approvalTimer) {
+    renderApprovalTimer();
+    setInterval(function () {
+      approvalSecondsLeft = Math.max(0, approvalSecondsLeft - 1);
+      renderApprovalTimer();
+    }, 1000);
+  }
 
   // ---------- Confetti (only when approved) ----------
   function confetti() {
