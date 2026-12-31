@@ -34,7 +34,7 @@
       <h2>Cancel Booking</h2>
     </div>
     <div class="cc-body">
-      <p class="cc-warn">Are you sure you want to cancel this table booking? This cannot be undone.</p>
+      <p class="cc-warn">Are you sure you want to cancel? Your ₹200 booking fee will not be refunded.</p>
 
       <div class="cc-details">
         <div class="cc-row"><span>Booking</span><span>#{{ booking.pk }}</span></div>
@@ -52,7 +52,8 @@
         <a href="javascript:history.back()" class="btn-cc-no">Keep Booking</a>
         <form method="post" action="">
           {% csrf_token %}
-          <button type="submit" class="btn-cc-yes">Yes, Cancel</button>
+          <button type="submit" class="btn-cc-yes"
+                  onclick="return confirm('Are you sure you want to cancel? Your ₹200 booking fee will not be refunded.')">Yes, Cancel</button>
         </form>
       </div>
     </div>

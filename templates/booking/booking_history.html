@@ -418,7 +418,7 @@
                                 <span class="bh-chip">🎉 {{ booking.get_occasion_display }}</span>
                             {% endif %}
                             <span class="bh-chip">📞 {{ booking.phone }}</span>
-                            <span class="bh-chip">{% if booking.payment_status == 'paid' %}💳 Paid ₹{{ booking.amount_paid|inr }}{% elif booking.payment_status == 'refunded' %}↩ Refunded ₹{{ booking.amount_paid|inr }}{% else %}{{ booking.get_payment_status_display }}{% endif %}</span>
+                            <span class="bh-chip">{% if booking.payment_status == 'paid' %}💳 Paid (non-refundable) ₹{{ booking.amount_paid|inr }}{% elif booking.payment_status == 'refunded' %}↩ Refunded ₹{{ booking.amount_paid|inr }}{% else %}{{ booking.get_payment_status_display }}{% endif %}</span>
                         </div>
 
                         {% if booking.special_request %}

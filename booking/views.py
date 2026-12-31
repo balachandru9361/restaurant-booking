@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 from .forms import TableBookingForm, SEATS_PER_TABLE, MAX_GUESTS, tables_needed
 from .models import TableBooking, Table
 from .availability import busy_table_ids_for_slot, free_tables_for_slot
-from payments.gateway import create_payment, refund as refund_booking_payment, verify_payment
+from payments.gateway import create_payment, verify_payment
 
 logger = logging.getLogger(__name__)
 
@@ -461,22 +461,11 @@ def cancel_booking(request, booking_id):
             if booking.status in INACTIVE_STATUSES or booking.released:
                 messages.error(request, 'This booking can no longer be cancelled.')
                 return redirect('booking_history')
-            fields = ['status']
-            if booking.payment_status == 'paid':
-                try:
-                    result = refund_booking_payment(booking)
-                except NotImplementedError as exc:
-                    messages.error(request, str(exc))
-                    return redirect('booking_history')
-                if result.get('status') != 'refunded':
-                    messages.error(request, 'Could not refund this booking. It was not cancelled.')
-                    return redirect('booking_history')
-                booking.payment_status = 'refunded'
-                booking.refund_ref = result.get('ref', '')
-                booking.refunded_at = timezone.now()
-                fields += ['payment_status', 'refund_ref', 'refunded_at']
+            fields = ['status', 'table']
             booking.status = 'cancelled'
+            booking.table = None
             booking.save(update_fields=fields)
+            booking.extra_tables.clear()
         messages.success(request, 'Your booking has been cancelled.')
         return redirect('booking_history')
 

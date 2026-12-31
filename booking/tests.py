@@ -110,7 +110,7 @@ class TableHoldTests(TestCase):
         booking.refresh_from_db()
         self.assertEqual(booking.status, 'pending_approval')
         self.assertEqual(booking.payment_status, 'paid')
-        self.assertEqual(booking.amount_paid, Decimal('250.00'))
+        self.assertEqual(booking.amount_paid, Decimal('200.00'))
         self.assertIsNotNone(booking.paid_at)
 
     def test_booking_payment_and_status_reuse_checkout_and_show_paid_state(self):
@@ -326,7 +326,7 @@ class TableHoldTests(TestCase):
         self.admin_client()
         resp = self.client.get(reverse('dashboard:manage_bookings'))
         self.assertContains(resp, 'at least')
-        self.assertContains(resp, 'Paid ₹250.00')
+        self.assertContains(resp, 'Paid (non-refundable) ₹250.00')
 
     def test_manage_bookings_suggests_two_tables_for_seven_guests(self):
         self.book(self.alice, at(19, 0), guests=7, table=None, status='pending_approval')
@@ -673,6 +673,48 @@ class BugFixRegressionTests(TestCase):
         b = self._booking()
         self.client.force_login(self.alice)
         self.assertEqual(self.client.get(reverse('cancel_booking', args=[b.id])).status_code, 200)
+
+    def test_customer_cancel_keeps_paid_fee_and_frees_tables(self):
+        b = self._booking(status='confirmed', table=self.t1)
+        b.extra_tables.add(self.t1)
+        b.payment_status = 'paid'
+        b.amount_paid = Decimal('200.00')
+        b.save(update_fields=['payment_status', 'amount_paid'])
+        self.client.force_login(self.alice)
+
+        response = self.client.post(reverse('cancel_booking', args=[b.id]))
+
+        self.assertEqual(response.status_code, 302)
+        b.refresh_from_db()
+        self.assertEqual(b.status, 'cancelled')
+        self.assertEqual(b.payment_status, 'paid')
+        self.assertIsNone(b.table)
+        self.assertFalse(b.extra_tables.exists())
+        self.assertEqual(b.refund_ref, '')
+        self.assertIsNone(b.refunded_at)
+
+    def test_admin_rejection_still_refunds_paid_fee(self):
+        b = self._booking(status='pending_approval')
+        b.payment_status = 'paid'
+        b.amount_paid = Decimal('200.00')
+        b.save(update_fields=['payment_status', 'amount_paid'])
+        self.client.force_login(self.admin)
+
+        with patch(
+            'dashboard.views.refund_booking_payment',
+            return_value={'status': 'refunded', 'ref': f'RF-{b.pk}'},
+        ) as refund:
+            response = self.client.post(
+                reverse('dashboard:reject_booking', args=[b.id]),
+                {'reason': 'Fully booked'},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        refund.assert_called_once()
+        b.refresh_from_db()
+        self.assertEqual(b.status, 'rejected')
+        self.assertEqual(b.payment_status, 'refunded')
+        self.assertEqual(b.refund_ref, f'RF-{b.pk}')
 
     def test_bookings_for_date_hides_names(self):
         self._booking(status='confirmed', table=self.t1)

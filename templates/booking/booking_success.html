@@ -211,7 +211,7 @@
         <p class="bs-sub">Thanks {{ booking.name }}! The restaurant has received your booking fee and is reviewing your request.</p>
       {% else %}
         <h1 class="bs-title">Booking Cancelled</h1>
-        <p class="bs-sub">This booking is closed.</p>
+        <p class="bs-sub">This booking is closed.{% if booking.payment_status == 'paid' %} Your ₹{{ booking.amount_paid|inr }} booking fee is non-refundable.{% endif %}</p>
       {% endif %}
 
       <div class="bs-steps">

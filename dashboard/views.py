@@ -481,7 +481,7 @@ def manage_bookings(request):
     # Tab counts (respect the status filter and search, so the numbers match the list)
     counts = {
         'all': qs.count(),
-        'upcoming': qs.filter(booking_date__gte=today).count(),
+        'upcoming': qs.exclude(status='cancelled').filter(booking_date__gte=today).count(),
         'past': qs.filter(booking_date__lt=today).count(),
     }
 
@@ -502,7 +502,7 @@ def manage_bookings(request):
 
     if tab == 'upcoming':
         # Soonest first is easier to work with for upcoming bookings
-        qs = qs.filter(booking_date__gte=today).order_by('booking_date', 'booking_time')
+        qs = qs.exclude(status='cancelled').filter(booking_date__gte=today).order_by('booking_date', 'booking_time')
     elif tab == 'past':
         qs = qs.filter(booking_date__lt=today).order_by('-booking_date', '-booking_time')
     else:
@@ -1532,8 +1532,18 @@ def sales_reports(request):
     def total(qs):
         return qs.aggregate(Sum('total_amount'))['total_amount__sum'] or 0
 
+    booking_fees = TableBooking.objects.filter(
+        payment_status='paid',
+        paid_at__isnull=False,
+    ).exclude(status='rejected')
+    if start:
+        booking_fees = booking_fees.filter(paid_at__date__gte=start)
+    booking_fee_revenue = (
+        booking_fees.aggregate(total=Sum('amount_paid'))['total'] or 0
+    )
+
     total_orders = orders.count()
-    total_revenue = total(revenue_orders)
+    total_revenue = total(revenue_orders) + booking_fee_revenue
     revenue_order_count = revenue_orders.count()
     avg_order_value = total_revenue / revenue_order_count if revenue_order_count else 0
 
@@ -1559,7 +1569,8 @@ def sales_reports(request):
         'recent_orders': page_obj,     # loop over this exactly like before
         'page_obj': page_obj,
         'querystring': querystring,
-        'online_revenue': total(online_orders),
+        'booking_fee_revenue': booking_fee_revenue,
+        'online_revenue': total(online_orders) + booking_fee_revenue,
         'online_count': online_orders.count(),
         'cash_revenue': total(cash_collected_orders),
         'cash_count': cash_collected_orders.count(),

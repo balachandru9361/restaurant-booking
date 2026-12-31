@@ -123,7 +123,7 @@
   <div class="pay-stat">
     <div class="lbl">💳 Online Revenue</div>
     <div class="val">₹{{ online_revenue|inr }}</div>
-    <div class="sub">{{ online_count }} orders paid online</div>
+    <div class="sub">{{ online_count }} orders paid online{% if booking_fee_revenue %} + ₹{{ booking_fee_revenue|inr }} retained booking fees{% endif %}</div>
   </div>
   <div class="pay-stat cash">
     <div class="lbl">💵 Cash Collected</div>
